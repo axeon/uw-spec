@@ -529,6 +529,7 @@ CSS 自定义属性 `--header-height` 和 `--page-tab-height` 导出给 JS 使�
 | `498` | Token 过期。如有 `refreshToken`，进入 **Token 刷新队列** 等待重试；否则跳转登录页 |
 | `401` | 未授权。若正在刷新 Token，加入等待队列；否则展示错误弹窗并跳转登录页（MFA 验证特殊处理） |
 | `409` | 账号在其他设备登录。弹窗提示后跳转登录页 |
+| `426` | 接口要求二次验证（SUDO）。弹二次验证框，通过后保存 SUDO Token 并重发原请求；取消则请求失败，**不登出** |
 | 其他 | `ElNotification` 统一展示错误提示（300ms 防抖避免弹窗叠加） |
 
 ### Token 刷新机制
@@ -539,6 +540,19 @@ CSS 自定义属性 `--header-height` 和 `--page-tab-height` 导出给 JS 使�
 2. 首次过期请求发起 `authRefreshToken` 刷新 Token。
 3. 刷新成功后，`notify()` 通知队列中所有等待请求自动重试。
 4. 刷新失败（如 refreshToken 也失效），`rejectAll()` 拒绝所有等待请求并跳转登录页。
+
+### SUDO 二次验证机制
+
+`sudoVerifier.ts`（`src/utils/request/`）处理接口返回 426 的情况，写法与 `TokenRefresher` 一致：
+
+1. 接口返回 426 且当前 Token 不是 SUDO 类型（`tokenType !== 6`）时，请求挂起入队，全局唯一的 `SudoVerifyDialog`（挂在 `App.vue`）弹出二次验证框。
+2. 二次验证框复用登录强制 MFA 的 `ForceMFADialog`（`sudo` 模式：多一个登录密码页签、调 `/uw-auth-center/auth/sudo`、不跑临时 Token 倒计时）。
+3. 验证通过：`setRefreshTokenInfo` 保存 SUDO Token（5 分钟有效），队列中的请求全部带新 Token 重试。
+4. 用户取消：请求按失败处理，**不登出、不跳登录页**。
+5. 当前 Token 已是 SUDO 类型还收到 426：不再弹框，直接失败（防死循环）。
+6. 会话结束（401/409/498 无法刷新/Token 刷新失败跳登录页）时调用 `sudoVerifier.cancel()` 关掉弹窗。
+
+业务页面不感知 426，只在 `catch` 里处理“用户取消”的失败即可；**禁止页面自己实现密码二次校验弹窗**。
 
 ```typescript
 // 使用封装后的请求方法

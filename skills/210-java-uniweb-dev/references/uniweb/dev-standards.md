@@ -391,7 +391,8 @@ return ResponseData.errorCode(CommonResponseCode.ENTITY_UPDATE_ERROR);
 - **`GlobalResponseAdvice` 自动包裹**：所有 Controller 返回值自动包裹为 `ResponseData`，开发者无需手动包装（返回 null → `warn()`；返回业务对象 → `success(body)`；已是 ResponseData → 直接透传）。**正常情况下 Controller 直接 `return` 业务对象或 `ResponseData<T>` 即可**。
 - **`GlobalExceptionAdvice` 自动处理异常**：所有未捕获异常自动转为 ResponseData 错误响应（TokenInvalidException→401、TokenPermException→403、TokenPayException→402、TokenExpiredException→498、TokenServiceException→503、TokenSudoException→426、其他→500），**Controller 无需 try-catch**。
 - **跳过包裹**：文件下载等场景在类或方法上加 `@ResponseAdviceIgnore`（`uw.auth.service.annotation.ResponseAdviceIgnore`）。
-- **权限匹配不支持路径变量**：`@MscPermDeclare` 的 PERM/SUDO 校验基于精确 URI + 请求方法，**不支持 `{id}` 等路径变量**。带路径变量的接口用 `auth = AuthType.NONE/USER`，或拆分为固定路径。
+- **权限码为路由模板 + 请求方法**：`@MscPermDeclare` 的 PERM/SUDO 校验用命中的路由模板（如 `/user/{id}/list:GET`），**带 `{id}` 等路径变量的接口同样可以用 PERM/SUDO**，无需拆分。
+- **危险操作用 `auth = AuthType.SUDO`**：当前 Token 不是 SUDO 类型时返回 426，前端弹二次验证后重发，不需要在接口里自己校验密码。
 - **`user()` 为单值**：必须精确匹配一种 `UserType`，不支持数组。多类型访问需拆分接口。
 
 ## 任务框架规范
@@ -623,7 +624,7 @@ return ResponseData.errorCode(CommonResponseCode.ENTITY_UPDATE_ERROR);
 | `GlobalResponseAdvice` 场景手动包裹 | Controller 直接 `return` 业务对象/`ResponseData<T>`，框架自动包裹；仅文件下载等用 `@ResponseAdviceIgnore` |
 | Controller 内 try-catch 异常 | `GlobalExceptionAdvice` 自动转为错误响应，Controller 无需 try-catch |
 | `@MscPermDeclare(user = {A, B})` 多类型 | `user()` 为单值，多类型访问需拆分接口 |
-| PERM 校验带 `{id}` 路径变量 | 权限匹配不支持路径变量，带变量用 `AuthType.NONE/USER` 或拆固定路径 |
+| 带 `{id}` 路径变量的接口需要权限校验 | 直接用 `AuthType.PERM`（或 SUDO），权限码取路由模板，不需要拆固定路径 |
 
 ### Cache 模块
 

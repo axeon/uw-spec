@@ -521,6 +521,8 @@ export const useUserStore = defineStore(
 
 [request/index.ts](../../../../src/api/request/index.ts) 中维护 `APIwhiteList`，登录/注册/验证码/站点初始化等接口可使用匿名 token 调用，**不需要登录态**。新增此类接口需同步加入白名单。
 
+> 匿名 token 在后端解析后的 Token 类型为 `NONE`，**只能通过 `@MscPermDeclare(auth = AuthType.NONE)` 的接口**；白名单接口对应的后端必须是 `NONE`（登录中间态接口是 `TEMP`，只接受认证中心签发的临时 Token）。
+
 ### 业务约定
 
 | ✅ 正确                                             | ❌ 错误                                            |
