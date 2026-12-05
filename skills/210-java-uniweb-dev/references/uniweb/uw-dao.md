@@ -77,7 +77,7 @@ uw:
 | 返回 | `ResponseData<T>` | 直接返回值 |
 | 异常 | 封装在 ResponseData 中 | 抛 `TransactionException` |
 | 更新0行 | `ResponseData.warn(DATA_NOT_FOUND_WARN)` | 返回 `0` |
-| 生产错误 | 只返回错误码，不泄漏 SQL | 抛异常含完整信息 |
+| 异常提示 | 非 dev/debug/test 环境只返回固定错误文案，不泄漏 SQL；dev/debug/test 环境提示语带完整堆栈 | 抛异常含完整信息 |
 | 事务/批量 | `dao.beginTransaction()` / `dao.beginBatchUpdate()` | `dao.beginTransaction()` |
 | 适用 | Controller/Service/Helper（推荐） | 历史代码、细粒度异常控制 |
 

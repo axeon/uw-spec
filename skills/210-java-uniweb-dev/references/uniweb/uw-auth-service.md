@@ -94,7 +94,7 @@ public void download(HttpServletResponse response) { ... }
 | `TokenSudoException` | 426 | 需要超级权限（SUDO） |
 | `ErrorResponse`（Spring） | 按 statusCode | Spring 内置错误 |
 | `IOException` | — | 客户端断开，不返回错误 |
-| 其他异常 | 500 | 内部错误。完整堆栈只写服务端日志；响应提示语含客户端 IP、请求路径、方法、异常摘要，**不含堆栈** |
+| 其他异常 | 500 | 内部错误。响应提示语含客户端 IP、请求路径、方法、异常摘要，**不含堆栈**；完整堆栈写服务端日志，dev/debug/test 环境下同时放进 `data`（其他环境 `data` 为空） |
 
 > 所有异常类在 `uw.auth.service.exception` 包下。
 
