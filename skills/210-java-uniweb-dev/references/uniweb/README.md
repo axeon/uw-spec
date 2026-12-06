@@ -33,8 +33,8 @@ UniWeb 是一套基于 **Spring Boot 4.1** 和 **Spring Cloud 2025.1** 构建的
 | 微服务 | 功能说明 |
 |---|---|
 | uw-auth-center | 统一鉴权中心，负责用户 Token 分发（AES-256 加密）、API 权限管理、多方式登录、MFA 认证和鉴权日志 |
-| uw-gateway | API 网关，提供全局访问日志、ACME SSL、ACL 访问控制、全局限流和 SAAS 负载均衡，支持 HTTP/2 |
-| uw-gateway-center | 网关管理中心，管理灰度发布、请求监控、SSL 证书、Web ACL 和限速策略 |
+| uw-gateway | API 网关，提供全局访问日志、ACME SSL、ACL 访问控制、限速、状态码封禁和 SAAS 负载均衡，支持 HTTP/2 |
+| uw-gateway-center | 网关管理中心，管理 IP 访问控制、限速策略、SSL 证书，从 ES 聚合访问日志、查询封禁日志并输出统计与仪表盘 |
 | uw-code-center | 代码生成服务，基于数据库/JSON/Swagger 元数据自动生成 Entity/Controller/DTO/Mapper 和前端代码 |
 | uw-mydb-center | 数据库运维中心，管理 MySQL 集群、慢查询统计、库表空间监控、数据备份恢复和 SAAS 动态建库 |
 | uw-mydb-proxy | MySQL 分库分表代理（基于 Netty），支持多种分库分表算法和 HINT 语法路由 |

@@ -253,8 +253,8 @@ TDD（Test-Driven Development）是一种**先写测试、后写实现**的开�
 #### 微服务平台
 | 微服务 | 功能说明 |
 |--------|----------|
-| uw-gateway | API网关（SSL、ACL、限流、负载均衡、HTTP/2） |
-| uw-gateway-center | 网关管理中心（灰度发布、监控、SSL证书） |
+| uw-gateway | API网关（SSL、ACL、限流、状态码封禁、访问日志、负载均衡、HTTP/2） |
+| uw-gateway-center | 网关管理中心（IP访问控制、限速策略、SSL证书、访问日志统计、封禁日志） |
 | uw-auth-center | 统一鉴权中心（Token分发、API权限、MFA认证） |
 | uw-task-center | 任务管理中心 |
 | uw-ops-center | 运维管理中心（Docker全自动部署） |
