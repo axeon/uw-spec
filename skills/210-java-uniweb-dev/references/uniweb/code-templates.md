@@ -1501,7 +1501,7 @@ public class ProductControllerTest extends SaasControllerTest {
 | HTTP外部调用 | uw-httpclient | JsonInterfaceHelper, XmlInterfaceHelper |
 | ES日志记录/查询 | uw-log-es | LogClient |
 | AI对话/翻译 | uw-ai | AiClientHelper |
-| 浏览器自动化 | uw-webot | WebotManager, BrowserTab |
+| 浏览器自动化 | uw-webot | WebotManager, WebotSession, WebotTab |
 | 多因素认证 | uw-mfa | MfaFusionHelper |
 | 产品授权计费 | saas-aip-module | AipHelper, AipVendor |
 | 第三方接口集成 | saas-ais-module | AisHelper, BaseAisLinker |

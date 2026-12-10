@@ -11,6 +11,7 @@
 | 权限查询参数 | `AuthQueryParam`（自动注入saasId） | 仅限 Controller 层 |
 | 指定ID查询 | `new AuthIdQueryParam(saasId, id)` | Helper 层可用 |
 | 数据历史记录 | `SysDataHistoryHelper.saveHistory(entity, remark)` | 更新前保存 |
+| 取应用版本（版本号、提交号、分支） | `SysAppInfoHelper.getAppInfo()`（静态） | 不注入；版本来自构建时生成的 `git.properties` |
 
 > 以下能力已迁移到 uw-common：常量/响应码（CommonConstants/CommonState/CommonResponseCode/ValidateResponseCode）、JSON 配置（JsonConfigHelper/JsonConfigBox/JsonConfigParam）、Schema 校验（SchemaValidateHelper）、URL 参数构建（QueryParamHelper）、校验结果（ValidateResult）——详见 [uw-common.md](uw-common.md)。
 
@@ -165,6 +166,24 @@ public ResponseData<PageList<Order>> myList(AuthQueryParam param) {
 | createDateRange | `create_date between ? and ?` | Date[] |
 
 ## Helper 工具类
+
+### SysAppInfoHelper — 应用版本信息
+
+> **包路径**：`uw.common.app.helper.SysAppInfoHelper`
+
+静态方法 `getAppInfo()` 返回 `SysAppInfo`：`appName`（`spring.application.name`）、`appVersion`、`gitCommit`、`gitBranch`、`activeProfiles`、`commitTime`、`buildTime`、`startTime`。不用注入，直接调用。
+
+用途：核对运行中的进程对应哪次提交。两种输出，数据相同：
+
+- **启动日志**：一行 `SysAppInfo: name=… version=… commit=… branch=… buildTime=… commitTime=… startTime=…`。
+- **接口**：`GET /sys/info`，直接返回 `SysAppInfo` 的 JSON（不包 `ResponseData`，控制器加了 `@ResponseAdviceIgnore`），匿名接口（不校验 Token，不登记权限）。前端与运维直接读字段，不要按 `ResponseData` 去取 `data`。
+
+版本数据的来源是构建时 `git-commit-id-maven-plugin` 生成的 `git.properties`。该插件在 uw-base 根 pom 的 `build/plugins` 里统一声明，应用的 pom 不要再写。没有 `.git` 的目录里构建（源码包）时 `appVersion` / `gitCommit` / `gitBranch` / `commitTime` / `buildTime` 为空，接口与日志照常可用。配置项 `uw.common.app.enableAppInfo`（默认 `true`）置为 `false` 关闭启动日志与接口。
+
+```java
+SysAppInfo info = SysAppInfoHelper.getAppInfo();
+String version = info.getAppVersion();
+```
 
 ### SysDataHistoryHelper — 数据历史记录
 

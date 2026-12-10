@@ -49,7 +49,7 @@ UniWeb 是一套基于 **Spring Boot 4.1** 和 **Spring Cloud 2025.1** 构建的
 | 文档 | 模块 | 核心类 | 适用场景 |
 |------|------|--------|---------|
 | [uw-common.md](uw-common.md) | 通用工具类库 | ResponseData, JsonUtils, MoneyUtils, ValidateUtils | 使用统一响应、JSON处理、货币计算、数据校验 |
-| [uw-common-app.md](uw-common-app.md) | Web应用公共类库 | AuthQueryParam, SysDataHistoryHelper, JsonConfigHelper | 权限查询、数据历史、配置管理 |
+| [uw-common-app.md](uw-common-app.md) | Web应用公共类库 | AuthQueryParam, SysDataHistoryHelper, SysAppInfoHelper | 权限查询、数据历史、应用版本信息 |
 | [uw-dao.md](uw-dao.md) | 数据访问层 | DaoManager, DataEntity, QueryParam, BatchUpdateManager | 数据库CRUD、分页查询、批量操作 |
 | [uw-kv.md](uw-kv.md) | 跨实例协调层 | FusionCache, GlobalFixedWindowRateLimiter, GlobalLeaderElector, GlobalSequence | Redis缓存、分布式锁/计数/限流/选举/发号 |
 | [uw-auth-service.md](uw-auth-service.md) | 认证服务端 | @MscPermDeclare, AuthServiceHelper | 权限声明、角色管理、鉴权 |
@@ -66,6 +66,15 @@ UniWeb 是一套基于 **Spring Boot 4.1** 和 **Spring Cloud 2025.1** 构建的
 | [uw-notify-client.md](uw-notify-client.md) | 通知客户端 | SSE推送 | 实时通知 |
 | [uw-tinyurl-client.md](uw-tinyurl-client.md) | 短链接客户端 | 短链生成/解析 | 短链接功能 |
 | [uw-webot.md](uw-webot.md) | Web自动化框架 | 浏览器自动化 | Web自动化、爬虫 |
+
+### 父 pom 统一声明的构建插件
+
+以 uw-base 为 parent 的项目会继承根 pom `build/plugins` 里的插件，应用的 pom 不要再重复声明：
+
+| 插件 | 用途 | 说明 |
+|------|------|------|
+| `git-commit-id-maven-plugin` | 构建时生成 `git.properties`（提交号、分支、提交时间、构建版本、构建时间），打进应用的 classpath | 运行期应用版本信息的唯一来源：`SysAppInfoHelper.getAppInfo()`、启动日志 `SysAppInfo: …`、`GET /sys/info`，见 [uw-common-app.md](uw-common-app.md)。没有 `.git` 目录时不报错，版本字段为空 |
+| `maven-surefire-plugin` | 测试 JVM 时长上限 `uw.surefire.timeout`（默认 600 秒） | 拿不到中间件连接的测试会卡住不报错，超时判失败；`-Duw.surefire.timeout=0` 关闭 |
 
 ## SaaS 业务框架
 

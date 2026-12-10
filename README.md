@@ -246,7 +246,7 @@ TDD（Test-Driven Development）是一种**先写测试、后写实现**的开�
 | uw-mydb-client | 数据库客户端（分库分表） |
 | uw-notify-client | 通知客户端（SSE推送） |
 | uw-tinyurl-client | 短链接客户端 |
-| uw-webot | Web自动化框架 |
+| uw-webot | 登录态 UI 自动化框架 |
 | uw-common | 通用工具类库（ResponseData、JsonUtils、AESUtils、SnowflakeIdGenerator） |
 | uw-common-app | Web应用公共类库 |
 
@@ -425,6 +425,7 @@ SaaS 技术栈基于 UniWeb 框架构建的多租户 SaaS 架构体系，提供�
 630-feature-test              # 6=功能开发, 3=测试执行, 0=主流程
 720-bugfix-dev                # 7=Bug修复, 2=设计开发, 0=主流程
 750-bugfix-doc                # 7=Bug修复, 5=文档交付, 0=主流程
+800-webot-dev                 # 8=专项开发, 0=专项入口, 0=按需触发
 ```
 
 ### 主流程编号对照表
@@ -545,6 +546,13 @@ SaaS 技术栈基于 UniWeb 框架构建的多租户 SaaS 架构体系，提供�
 **流程**: 710-bugfix-analysis → 720-bugfix-dev → 730-bugfix-test → 750-bugfix-doc
 
 > 每个 `xx0` 开发技能完成后自动执行对应的 `xx1` 评审（711/721/731/751），无需单独调度。
+
+### 阶段 8: 专项开发（按需，由关键词触发，不在主流程内）
+
+| 编号 | 技能名 | 说明 |
+|------|--------|------|
+| 800 | 800-webot-dev | 用 uw-webot 开发登录态 UI 自动化（目标系统没有接口、只能操作网页） |
+
 
 ### 交付物总览
 

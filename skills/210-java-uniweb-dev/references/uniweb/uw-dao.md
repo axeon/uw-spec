@@ -26,6 +26,7 @@ uw:
 | 我要做什么 | 用什么 | 关键约束 |
 |-----------|--------|---------|
 | 获取实例 | `DaoManager.getInstance()` | 每次返回新实例，勿作共享单例跨线程使用 |
+| 拿 SQL 失败的原因（错误码、报错） | `DaoManager.getLatestErrors()`（静态） | 紧跟失败的 dao 调用、同一线程上取，最后一条是这次失败；见「取 SQL 失败原因」 |
 | 保存 | `dao.save(entity)` | 先 `entity.setId(dao.getSequenceId(Class))`，再设 `createDate` |
 | 批量保存 | `dao.save(List<Entity>)` | 单条 INSERT VALUES 多行 |
 | 更新(主键) | `dao.update(entity)` | 差量更新：仅写 setter 触发过的字段；需先 `load` 再改 |
@@ -77,7 +78,7 @@ uw:
 | 返回 | `ResponseData<T>` | 直接返回值 |
 | 异常 | 封装在 ResponseData 中 | 抛 `TransactionException` |
 | 更新0行 | `ResponseData.warn(DATA_NOT_FOUND_WARN)` | 返回 `0` |
-| 异常提示 | 非 dev/debug/test 环境只返回固定错误文案，不泄漏 SQL；dev/debug/test 环境提示语带完整堆栈 | 抛异常含完整信息 |
+| 异常提示 | 非 dev/debug/test 环境只返回固定错误文案，不泄漏 SQL；dev/debug/test 环境提示语带完整堆栈。需要原因时用 `DaoManager.getLatestErrors()` | 抛异常含完整信息 |
 | 事务/批量 | `dao.beginTransaction()` / `dao.beginBatchUpdate()` | `dao.beginTransaction()` |
 | 适用 | Controller/Service/Helper（推荐） | 历史代码、细粒度异常控制 |
 
@@ -108,6 +109,7 @@ uw:
 | `queryForRowSet(String sql, Object[])` | `ResponseData<PageRowSet>` | 查行列结果 |
 | `queryForList(...)` | `ResponseData<PageList<T>>` | list() 的别名重载集 |
 | `execute(String sql, Object[])` | `ResponseData<Integer>` | 执行DML |
+| `getLatestErrors()`（静态） | `List<Throwable>` | 取走当前线程上报错的 dao 调用的原始异常，见「取 SQL 失败原因」 |
 
 > 所有方法均支持 `String connName` 首参重载（指定数据源）与 `String tableName` 重载（指定分表）。
 > `queryForList` 是 `list` 的语义别名，16 个重载完全委托到对应 `list`。
@@ -500,3 +502,37 @@ try {
 ## nacos 热更新（5.3.69）
 
 `uw.dao.*` 原地重绑：连接路由（connRoute）/分表映射（tableShard）/环境标记即时生效（清路由缓存）；连接池参数（connPool）变更仅告警需重启；`UwDaoProperties`/`DaoPropertiesManager`（util 包）为属性与静态访问入口。
+
+## 取 SQL 失败原因（`getLatestErrors`，5.3.82）
+
+非 dev/debug/test 环境的 `ResponseData.msg` 恒为固定文案"数据库操作执行失败！"。后台程序需要失败原因时（如把原因写进业务记录），
+在 dao 调用返回失败后取 `DaoManager.getLatestErrors()`，dao 调用的写法不变：
+
+```java
+ResponseData<Integer> r = dao.execute(connName, sql);
+if (r.isError()) {
+    List<Throwable> errors = DaoManager.getLatestErrors();   // 紧跟失败的 dao 调用、在同一线程上取
+    Throwable err = errors.get(errors.size() - 1);            // 最后一条就是这次失败
+    log.error("执行失败", err);                                  // 完整堆栈进日志
+    String reason = err instanceof SQLException sql ? sql.getErrorCode() + ": " + sql.getMessage() : r.getMsg();
+    return ResponseData.errorMsg("clone备份执行失败：" + reason);
+}
+```
+
+| 关注点 | 语义 |
+|---|---|
+| 取到什么 | 驱动或连接池抛给 dao 的原始异常（带堆栈），即 `TransactionException` 的 cause；没有 cause 时是 dao 自己的异常（message 带连接池名、SQL 与参数） |
+| 什么时候记 | 只有报错（`isError()`）的 dao 调用才记，warn（如影响 0 行）不记；每个报错的响应对应刚记下的一条 |
+| 返回 | 按发生顺序的列表，可为空列表（不为 null），是副本；取走即清 |
+| 记在哪 | 当前线程上。必须在执行 dao 调用的同一线程取；另起的线程、线程池里提交的任务取不到（虚拟线程记在虚拟线程自己身上） |
+| 线程复用 | 线程池的线程上，此前没人取的失败会一并取到，取走后这个线程才干净。取之前不要隔着别人的代码（回调、拦截器）也在这个线程上跑 dao |
+| 上限 | 每线程最多留 8 条，满了丢最早的；软引用持有，内存紧张时被回收，此时取到空列表 |
+| 开销 | 只在失败路径上占内存（每条约 1~2 KB，取决于栈深），成功路径零开销 |
+
+- **两种取法**：失败后立即取，最后一条就是这次失败；连续多条 dao 调用也可以都执行完再统一取（不超过 8 条时一条不丢）。
+- **连接池建不起来**：最外层是连接池自己的异常（非 `SQLException`），驱动的报错在它的 cause 里，要沿异常链找 `SQLException`。
+- **池取不到连接**：连接池抛的 `SQLException` 文案以连接池名开头，写进业务记录前去掉。
+- **安全**：堆栈与 dao 自己异常的 message 会暴露类名、SQL 与参数，只用于记日志或按类型、错误码判断，不写进对外响应；
+  写进业务记录的文本自己从异常里取（错误码、报错）。驱动报错原文可能带库账号名、主机、表名和它引用的一小段 SQL。
+- **判定唯一键冲突**：取到的最后一条是 `SQLException` 且 `getErrorCode()==1062` 即唯一键冲突（非 dev 环境提示语是固定文案，不能靠 `msg` 判断）。
+

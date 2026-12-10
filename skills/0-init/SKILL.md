@@ -199,6 +199,9 @@ AskUserQuestion({
    - 720-bugfix-dev 由 AI 自主判断修改范围，与 620 同构设计
    - 每步自动执行对应 xx1 评审（711/721/731/751）
 
+   **阶段8 - 专项开发**（按需，由关键词触发，不在主流程内）
+   - 800-webot-dev：用 uw-webot 开发登录态 UI 自动化
+
 ## 阶段流转规则
 
 详见 [阶段流转规则](references/project-templates.md#阶段流转规则)
