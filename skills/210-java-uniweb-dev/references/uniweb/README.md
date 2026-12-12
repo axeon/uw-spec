@@ -73,7 +73,7 @@ UniWeb 是一套基于 **Spring Boot 4.1** 和 **Spring Cloud 2025.1** 构建的
 
 | 插件 | 用途 | 说明 |
 |------|------|------|
-| `git-commit-id-maven-plugin` | 构建时生成 `git.properties`（提交号、分支、提交时间、构建版本、构建时间），打进应用的 classpath | 运行期应用版本信息的唯一来源：`SysAppInfoHelper.getAppInfo()`、启动日志 `SysAppInfo: …`、`GET /sys/info`，见 [uw-common-app.md](uw-common-app.md)。没有 `.git` 目录时不报错，版本字段为空 |
+| `git-commit-id-maven-plugin` | 构建时生成 `git.properties`（提交号、分支、提交时间、构建版本、构建时间），打进应用的 classpath。构建时间取 Maven 构建时间戳（根 pom 里配置，与 Maven 版本无关） | 运行期应用版本信息的唯一来源：`SysAppInfoHelper.getAppInfo()`、启动日志 `SysAppInfo: …`、`GET /sys/info`，见 [uw-common-app.md](uw-common-app.md)。没有 `.git` 目录时不报错，版本字段为空 |
 | `maven-surefire-plugin` | 测试 JVM 时长上限 `uw.surefire.timeout`（默认 600 秒） | 拿不到中间件连接的测试会卡住不报错，超时判失败；`-Duw.surefire.timeout=0` 关闭 |
 
 ## SaaS 业务框架
