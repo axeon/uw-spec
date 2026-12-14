@@ -28,6 +28,7 @@ uni-app x 与 uni-app 是两个框架：工程形态（HBuilderX 工程，不能
 - 评估必须回答四件事：目标平台是否都在支持范围、工具链怎么换（本地开发 + CI）、哪些三方库/组件库要换、布局与样式要改多少量。量用脚本扫，不凭感觉。
 - 现有 uni-app 工程是 `src/` + `vite.config.ts` 的 cli 形态时，迁移 = 换工程形态 + 改代码，两件事分开做、分开验收。
 - **只发 Web/微信小程序的工程可以先走"原地迁移"快路**（root-uni 已走通并完成 H5 全功能验证）：不新建工程，`git mv src/* ./` + `.vue`→`.uvue` + 补方向 + 平台名改 `WEB`/`APP`，uv-ui 源码原样放 `uni_modules`。配方与未验证项见 [references/root-uni-pilot-261213.md](references/root-uni-pilot-261213.md)。要出 App 时再按 14 步补 App 向改造。
+- **验证用入库的脚本，不要现写**：[scripts/README.md](scripts/README.md)（安全闸转发、首屏像素/几何/溢出比对、全页面点击扫描、脚本化场景对照、临时账号建删）。教训见 [references/root-uni-pilot-261213.md](references/root-uni-pilot-261213.md) 第 9 节：脚本先拿 2 页跑通再全量、改完只测受影响的页、两版并行、临时账号权限必须全量、全局样式改法先在 2 页上试。
 - **迁移后必须做全功能验证，且要带手机 UA**：首屏截图看不出弹窗不显示、字号被重置这类问题。按 [references/root-uni-pilot-261213.md](references/root-uni-pilot-261213.md) 第 7 节的四件事做（全页面点击扫描 + 安全闸、逐页像素与几何比对、带手机 UA、脚本化场景左右对照），并对照第 8 节的运行时差异清单逐条核对。
 
 ## 1. 平台支持（先查，决定值不值得迁）

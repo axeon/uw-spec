@@ -1,0 +1,5 @@
+{
+  "paths": ["^PUT /uw-auth-center/user/updatePassword"],
+  "marker": "x8e2e",
+  "ids": []
+}
