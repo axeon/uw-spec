@@ -1,6 +1,6 @@
 ---
 name: 810-uni-app-x-migrate
-description: 把 uni-app（.vue / vite cli 工程）项目迁移到 uni-app x，或在 uni-app x 项目里写、改、评审代码时触发。触发词：uni-app x、uniappx、uniapp x、uvue、蒸汽模式、vapor、uts、ucss、uni-app 升级 uni-app x、-uni 项目升级。产出：迁移前评估（可行性/阻塞项/工作量）、分阶段迁移方案、按阶段改造的代码、编译与页面验证。不触发：纯 uni-app（非 x）的日常开发（走 220-*-uni-dev）。
+description: 把 uni-app（.vue / vite cli 工程）项目迁移到 uni-app x，或在 uni-app x 项目里写、改、评审代码时触发。触发词：uni-app x、uniappx、uniapp x、uvue、蒸汽模式、vapor、uts、ucss、uni-app 升级 uni-app x、-uni 项目升级。产出：迁移前评估（可行性/阻塞项/工作量）、分阶段迁移方案、按阶段改造的代码、编译通过。不触发：纯 uni-app（非 x）的日常开发（走 220-*-uni-dev）、迁移后的对照验证（走 811-uni-app-x-migrate-review）。
 alwaysApply: false
 author: "axeon(23231269@qq.com)"
 version: "1.0.0"
@@ -17,6 +17,7 @@ DCloud 没有发布可下载的 Claude Code skill：官方的做法是 uni-agent
 | 官方 AI Rules（uts/ucss/uvue） | [gitcode dcloud/uni-app-x-ai-rules](https://gitcode.com/dcloud/uni-app-x-ai-rules) `9ec6ebb` | [references/official-rules/](references/official-rules/) |
 | 评估示例（uw 五个 -uni 项目） | 本工作区实测 | [references/assessment-uw-uni-261213.md](references/assessment-uw-uni-261213.md) |
 | root-uni 原地迁移实录（实测成立的配方） | 本工作区实测，HBuilderX 5.39 | [references/root-uni-pilot-261213.md](references/root-uni-pilot-261213.md) |
+| Web 端运行时差异与修法（与工程无关，逐条核对） | 同上，root/ops/guest 三个工程实测 | [references/uni-x-web-diffs.md](references/uni-x-web-diffs.md) |
 
 可装可不装的官方 MCP：`@dcloudio/uni-app-x-mcp`（只做一件事——告诉 AI 项目下有哪些 easycom 组件）。
 
@@ -28,8 +29,7 @@ uni-app x 与 uni-app 是两个框架：工程形态（HBuilderX 工程，不能
 - 评估必须回答四件事：目标平台是否都在支持范围、工具链怎么换（本地开发 + CI）、哪些三方库/组件库要换、布局与样式要改多少量。量用脚本扫，不凭感觉。
 - 现有 uni-app 工程是 `src/` + `vite.config.ts` 的 cli 形态时，迁移 = 换工程形态 + 改代码，两件事分开做、分开验收。
 - **只发 Web/微信小程序的工程可以先走"原地迁移"快路**（root-uni 已走通并完成 H5 全功能验证）：不新建工程，`git mv src/* ./` + `.vue`→`.uvue` + 补方向 + 平台名改 `WEB`/`APP`，uv-ui 源码原样放 `uni_modules`。配方与未验证项见 [references/root-uni-pilot-261213.md](references/root-uni-pilot-261213.md)。要出 App 时再按 14 步补 App 向改造。
-- **验证用入库的脚本，不要现写**：[scripts/README.md](scripts/README.md)（安全闸转发、首屏像素/几何/溢出比对、全页面点击扫描、脚本化场景对照、临时账号建删）。教训见 [references/root-uni-pilot-261213.md](references/root-uni-pilot-261213.md) 第 9 节：脚本先拿 2 页跑通再全量、改完只测受影响的页、两版并行、临时账号权限必须全量、全局样式改法先在 2 页上试。
-- **迁移后必须做全功能验证，且要带手机 UA**：首屏截图看不出弹窗不显示、字号被重置这类问题。按 [references/root-uni-pilot-261213.md](references/root-uni-pilot-261213.md) 第 7 节的四件事做（全页面点击扫描 + 安全闸、逐页像素与几何比对、带手机 UA、脚本化场景左右对照），并对照第 8 节的运行时差异清单逐条核对。
+- **迁移后必须做全功能验证**：首屏截图看不出弹窗不显示、字号被重置这类问题。uw 的工程走 811-uni-app-x-migrate-review（dev 上的两版对照：逐页像素与几何比对、全页面点击扫描、带手机 UA、脚本化场景）；其它工程用本技能 `scripts/` 里的通用工具（`serve.py`、`h5check.py`）按同样的四类比对做。发现差异先对照 [references/uni-x-web-diffs.md](references/uni-x-web-diffs.md) 逐条核对（**先查构建产物那一节**：全局样式作用域、`static/` 下的 css、tailwind 小版本，这三类一错就是全站，截图上只看得出"样式有点不对"）。
 
 ## 1. 平台支持（先查，决定值不值得迁）
 
@@ -41,7 +41,7 @@ uni-app x 与 uni-app 是两个框架：工程形态（HBuilderX 工程，不能
 
 - **只能用 HBuilderX（5.25+ 新建项目默认即 uni-app x 蒸汽模式）**；不支持 cli 创建项目，不支持 `src/dist` 形态，源码在项目根目录。本机没装 HBuilderX 时先确认装哪个版本，再谈编译验证。
 - **CI 可行**：HBuilderX cli 可在 Linux 上创建项目、运行、发行（[cli 文档](https://hx.dcloud.net.cn/cli/README)）。现有 `pnpm build:prod` 的流水线要改成 HBuilderX cli，产物从 `dist/build/h5` 变成 `unpackage/dist/build/web`。
-- 工程里保留 `vite.config.ts` 时它会**整体覆盖** HBuilderX 自带配置：必须自己挂 uni 插件并声明 `@` 别名，业务插件（tailwind/weapp-tailwindcss、version-mark 等）照常可挂；`vue-tsc`/oxlint 检查链可以保留（`.uvue` 需加模块声明，oxlint/oxfmt 实际跳过 `.uvue`）。
+- 工程里保留 `vite.config.ts` 时它会**整体覆盖** HBuilderX 自带配置：必须自己挂 uni 插件并声明 `@` 别名，业务插件（tailwind/weapp-tailwindcss、version-mark 等）照常可挂；`cssCodeSplit` 必须为 `false`（否则页面自有样式压不过运行时默认样式）。检查链：`vue-tsc` 要加 `vueCompilerOptions.extensions` 和一份生命周期声明才会检查 `.uvue` 页面；oxlint/oxfmt 不认 `.uvue`，`lint-staged` 匹配里不要带它。
 - 版本门槛：Web 蒸汽模式 HBuilderX 5.41+；页面用 js/ts 需 5.31+（5.31 起不必把后缀改成 uts）。动手前先核当前 HBuilderX 最新版本是否已过门槛。
 - 项目标识：`manifest.json` 里有 `"uni-app-x": {}` 节点；页面文件后缀 `.uvue`；`App.uvue`。
 
@@ -60,4 +60,7 @@ uni-app x 与 uni-app 是两个框架：工程形态（HBuilderX 工程，不能
 
 - 每一步的验收标准：编译通过 + 受影响页面在目标端打开无样式错乱。改布局/文字层级的步骤必须逐页看，`type-check` 过了不代表页面对。
 - 迁到 uni-app x 后，编译控制台的 css 告警就是待办清单（不支持的 css 会在编译期提示）。
+- 新页面/改过的页面必须真实浏览器或真机实测并截图取证，不能只看编译结果。
+
+uw 的 -uni 工程（root-uni / ops-uni / guest-uni）迁移完成后 ⚠️【强制】必须调用 811-uni-app-x-migrate-review 做两版对照，未通过前禁止声称完成。
 - 新页面/改过的页面必须真实浏览器或真机实测并截图取证，不能只看编译结果。

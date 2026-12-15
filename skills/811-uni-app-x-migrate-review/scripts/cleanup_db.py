@@ -6,7 +6,8 @@ dev 是共享环境：删除只认" id + 用户名"都对得上的行，不做�
 import os, subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = [('990000100', 'x8-e2e-root'), ('990000101', 'x8-e2e-rootb')]
+ROOT = [('990000100', 'x8-e2e-root'), ('990000101', 'x8-e2e-rootb'),
+        ('990000110', 'x8-e2e-ops'), ('990000111', 'x8-e2e-opsb')]
 USER = [('990000601', 'x8e2eusera'), ('990000602', 'x8e2euserb')]      # 用户管理场景建的账号（mkusers 才有）
 ALL = ROOT + USER
 ids = ', '.join(i for i, _ in ALL)

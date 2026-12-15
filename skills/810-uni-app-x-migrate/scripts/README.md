@@ -1,45 +1,66 @@
-# H5 对照验证脚本
+# H5 对照验证工具（通用）
 
-迁移版（X）与基线（B，uni-app 的 main 构建）用同一套操作各跑一遍，比对结果。只依赖 Python 3 标准库和无头 Chrome；
-拼图与像素比对另需 Pillow；建号需要 `htpasswd` 与 `/usr/local/mysql/bin/mysql`。
+两个通用工具，只依赖 Python 3 标准库和无头 Chrome（拼图与像素比对另需 Pillow），不含任何工程、账号、地址信息，
+全部靠环境变量与参数传入。uw 各工程的账号、凭据、页面清单和完整流程在 811-uni-app-x-migrate-review。
 
-迁移或改完代码后**不要再现写脚本**，按下面的流程走。详细的经验教训见 `../SKILL.md`"验证教训"与
-`../references/root-uni-pilot-261213.md` 第 7～9 节。
+| 文件 | 作用 |
+|---|---|
+| `serve.py` | 本地静态服务 + 接口同源转发 + E2E 安全闸 |
+| `h5check.py` | 无头 Chrome 量取与比对：首屏像素、文字块几何、溢出、全页面点击扫描、脚本化场景 |
 
-## 流程
+待比对的两个版本记作 X（改动版）与 B（基线），各起一个服务、各一个浏览器进程，调试端口与缓存目录互不相干，可以并行。
+
+## 环境变量
+
+| 变量 | 含义 |
+|---|---|
+| `XORIGIN` / `BORIGIN` | 必填，两版本的地址，如 `http://127.0.0.1:18742`（`serve.py` 起的本地服务） |
+| `XUSER` / `BUSER`、`XPWFILE` / `BPWFILE` | 两版各自登录用的账号与密码文件（默认 `x8-e2e-<角色>`、`<E2E_WORK>/<账号>.pw`） |
+| `E2E_NOLOGIN=1` | 不登录，只比对公开页面 |
+| `E2E_WORK` | 工作目录（结果、缓存、日志、凭据），默认 `./e2e-work` |
+| `E2E_TIMEOUT` | 单个浏览器进程的总超时秒数，默认 1800，到点直接退出 |
+| `E2E_API_PREFIX` | 接口路径前缀，默认 `/uw-`（`serve.py` 的安全闸按它识别接口请求） |
+| `E2E_GATEWAY` | `serve.py` 转发的目标网关地址 |
+| `E2E_READY` | 登录后"首页已就绪"的文本正则 |
+| `CHROME` | Chrome 可执行文件路径 |
+
+登录只支持一种形态：在登录页的两个 `input` 里填账号密码再点登录按钮。别的登录形态需要另写 `scenario` 步骤。
+
+## `serve.py`
 
 ```bash
-cd <uw-spec>/skills/810-uni-app-x-migrate/scripts
-export E2E_WORK=/tmp/e2e-work          # 工作目录：结果、日志、缓存、凭据，不放进仓库
-export XORIGIN=http://127.0.0.1:18742 BORIGIN=http://127.0.0.1:18743
-mkdir -p $E2E_WORK && cp allow.example.json $E2E_WORK/allow.json
+E2E_WORK=<工作目录> python3 serve.py <静态产物目录> <端口>
 ```
 
-1. **发行两版**：迁移版 `cli publish web --project <工程>`；基线用 main 的 H5 产物。
-2. **建临时账号**（两个账号各登一个版本，同账号两版同时登录会互踢）：
-   `python3 creds.py uw_auth && python3 mkacct.py`。用完必须 `python3 cleanup_db.py` 并删掉
-   `$E2E_WORK` 下的 `db.env`、`dbhost`、`dbuser`、`*.pw`。
-3. **起两个本地服务**（各一个后台进程）：
-   `python3 serve.py <迁移版产物目录> 18742`、`python3 serve.py <基线产物目录> 18743`。
-4. **跑与比对**（`<side>` 写 `XB` 时两版并行，端口与缓存目录互不相干）：
+页面按 `location.host` 取接口地址，所以本地服务把接口请求原样转给网关（同源，无 CORS）。
 
-   | 目的 | 命令 |
-   |---|---|
-   | 首屏像素 | `h5check.py shots pages.json XB` → `shotcmp pages.json` |
-   | 首屏每个文字块的位置/尺寸/字号/字重 | `h5check.py geo pages.json XB` → `geocmp pages.json` |
-   | 文字溢出 | `h5check.py ovf pages.json XB` → `ovfcmp pages.json` |
-   | 点每个可点元素后的请求/路由/新文本/报错 | `h5check.py sweep pages.json 0 35 XB` → `sweepcmp` |
-   | 脚本化场景（登录、改密、增改删、下拉刷新、日期选择…） | `h5check.py pair steps.json <tag>` |
-   | 查某个元素为什么位置不一样 | `h5check.py chain <页面路径> "<文字>"` |
-   | 改完只测受影响的页 | `h5check.py recheck pages.json 15` |
-   | 静态查外边距折叠差异 | `h5check.py mbmt <工程目录>` |
+**安全闸**：默认只放行只读请求与登录接口。会改数据的请求必须命中工作目录下的 `allow.json` 才转发，否则页面收到
+`{"state":"error","code":403,"msg":"E2E安全闸: ..."}`（记在 `gate.log`）。每次请求都重新读 `allow.json`，改它不用重启服务。
 
-   每条量取命令都加 `--mobile` 再跑一遍：第三方组件按 UA 分手机/电脑布局，下拉刷新按是否触摸设备初始化。
-5. **收尾**：`cleanup_db.py`、删凭据、按端口停两个服务（`lsof -ti tcp:18742 -sTCP:LISTEN`）。
+| 键 | 含义 |
+|---|---|
+| `paths` | `"METHOD path"`（含查询串）的正则，整行匹配即放行 |
+| `marker` | 请求里带这个标记才放行（只用来建测试数据）；建成功后返回里的 id 自动记进 `ids` |
+| `ids` | 删除/启停类请求显式带的 id 在列表里才放行 |
 
-`pair` 打印的差异比例只作参考：渐变底与图标的渲染噪声就有 2～3%，以看左右对照图为准。
+## `h5check.py`
 
-页面清单是路径数组（见 `examples/pages.root-uni.json`）。结果都在 `$E2E_WORK/out/`：比对命令退出码 0 表示一致。
+| 目的 | 命令 |
+|---|---|
+| 首屏像素 | `shots pages.json XB` → `shotcmp pages.json` |
+| 首屏每个文字块的位置/宽高/字号/字重 | `geo pages.json XB` → `geocmp pages.json` |
+| 文字溢出 | `ovf pages.json XB` → `ovfcmp pages.json` |
+| 点每个可点元素后的请求/路由/新文本/报错 | `sweep pages.json 0 35 XB` → `sweepcmp` |
+| 脚本化场景（登录、改密、增改删、下拉刷新、日期选择…） | `pair steps.json <tag>` |
+| 查某个元素为什么位置不一样 | `chain <页面路径> "<文字>"` |
+| 位置不同的文字块按"哪一级容器的什么属性不同"归类 | `why pages.json 3,8,12`（修布局差异先看这个；先截图确认谁对谁错） |
+| 改完只测受影响的页 | `recheck pages.json 15` |
+| 静态查外边距折叠差异 | `mbmt <工程目录>` |
+
+- `<side>` 写 `XB` 时两版并行。`pages.json` 是页面路径数组；`geo`/`why`/`sweep`/`recheck` 可只跑指定页。
+- 每条量取命令都加 `--mobile` 再跑一遍：第三方组件按 UA 分手机/电脑布局，下拉刷新按是否触摸设备初始化。
+- 结果都在 `$E2E_WORK/out/`，比对命令退出码 0 表示一致。`pair` 打印的差异比例只作参考（渐变底与图标的渲染噪声就有 2～3%），以看左右对照图为准。
+- 同时跑第二个 `scenario`/`why`/`chain` 会互相覆盖 `out/log/scenario-<版>.log`，要并行就用不同的 `E2E_WORK`。
 
 ## 步骤文件（scenario / pair）
 
@@ -57,20 +78,3 @@ mkdir -p $E2E_WORK && cp allow.example.json $E2E_WORK/allow.json
 
 `js` 里可用的辅助函数：`__vis(e)` 可见、`__leafs()` 可见叶子元素、`__lines()` 页面文本行、
 `__ct(文本或正则)` 按文字点击、`__find(key)` 按扫描得到的 key 取元素。
-
-## 安全闸
-
-`serve.py` 只放行只读请求与登录接口。会改数据的请求必须满足 `allow.json` 之一才转发，否则页面收到
-`{"state":"error","code":403,"msg":"E2E安全闸: ..."}`（记在 `$E2E_WORK/gate.log`）：
-
-- `paths`：`"METHOD path"` 的正则；
-- `marker`：请求里带这个标记（如 `x8e2e`）——只用来建测试数据，建成功后返回里的 id 自动记进 `ids`；
-- `ids`：删除/启停类请求显式带的那个 id 在列表里。
-
-dev 是共享环境：测试数据一律带标记、删除只按确切 id；日志类记录不删。
-
-## 账号
-
-`mkacct.py` 建两个全权限临时账号（id 与用户名写死在脚本里），密码随机生成只写文件。**权限必须是 `msc_perm`
-的全部 id**——克隆别的 E2E 账号的权限行只有子集，内页接口 403 后被踢回登录页，整轮数据作废。
-`cleanup_db.py` 只删" id + 用户名"都对得上的行及其权限行，删前删后都核对并打印。

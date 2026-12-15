@@ -4,12 +4,14 @@
 
 环境变量（X/B 各自的地址与账号）:
   XORIGIN/BORIGIN   必填，如 http://127.0.0.1:18742（serve.py 起的本地服务）
-  XUSER/BUSER       默认 x8-e2e-root / x8-e2e-rootb
+  E2E_ROLE          root | ops（与 mkacct.py 的预设对应，默认 root）
+  E2E_NOLOGIN=1    不登录（没有可用测试账号的工程，只比对公开页面）
+  XUSER/BUSER       默认 x8-e2e-<角色> / x8-e2e-<角色>b
   XPWFILE/BPWFILE   密码文件，默认 <E2E_WORK>/<账号>.pw
   E2E_WORK          工作目录（结果、缓存、日志），默认 ./e2e-work
   E2E_TIMEOUT       单个浏览器进程的总超时秒数，默认 1800，到点直接退出
   E2E_API_PREFIX    接口路径前缀，默认 /uw-
-  E2E_READY         登录后"首页已就绪"的文本正则，默认 MSC管理中心|账户管理|管理菜单
+  E2E_READY         登录后"首页已就绪"的文本正则，默认 MSC管理中心|账户管理|管理菜单|工作台|常用工具
   CHROME            Chrome 可执行文件路径
 
 子命令（<side> = X | B | XB，XB 表示两版并行各跑一遍）:
@@ -25,6 +27,7 @@
   shots     <pages.json> <side> [页号,页号] [--mobile]        逐页首屏截图
   shotcmp   [pages.json] [--mobile]                              比对两版首屏像素
   chain     <nav> <text>                                         打印某段文字（精确匹配）所在元素的祖先链，两版对照
+  why       <pages.json> <页号,页号> [--mobile]                 位置不同的文字块按"哪一级容器的什么属性不同"归类计数（修布局差异先看这个）
   mbmt      <工程目录>                                            静态扫描：mb-[..] 的 view 后紧跟 mt-[..] 的 view（外边距折叠差异高发处）
 
 --mobile：微信 iPhone UA + 触摸模拟。第三方组件按 UA 分手机/电脑布局，验证必须两个口径都跑。
@@ -34,7 +37,7 @@ import base64, difflib, json, os, random, re, shutil, signal, socket, struct, su
 W = os.path.abspath(os.environ.get('E2E_WORK', 'e2e-work'))
 CHROME = os.environ.get('CHROME', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
 PREFIX = os.environ.get('E2E_API_PREFIX', '/uw-')
-READY = os.environ.get('E2E_READY', 'MSC管理中心|账户管理|管理菜单')
+READY = os.environ.get('E2E_READY', 'MSC管理中心|账户管理|管理菜单|工作台|常用工具')
 TIMEOUT = int(os.environ.get('E2E_TIMEOUT', '1800'))
 SIDES = ('X', 'B')
 MOBILE_UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
@@ -92,7 +95,8 @@ def side(k):
     o = os.environ.get(k + 'ORIGIN')
     if not o:
         sys.exit(f'缺环境变量 {k}ORIGIN')
-    return o.rstrip('/'), os.environ.get(k + 'USER', 'x8-e2e-root' + ('' if k == 'X' else 'b'))
+    role = os.environ.get('E2E_ROLE', 'root')          # root | ops，与 mkacct.py 的预设对应
+    return o.rstrip('/'), os.environ.get(k + 'USER', 'x8-e2e-' + role + ('' if k == 'X' else 'b'))
 
 
 def pwfile(k):
@@ -328,6 +332,8 @@ class Browser:
         # 页面组件加载失败时框架渲染 <div class="uni-async-error">连接服务器超时，点击屏幕重试</div>（两个版本都有，
         # 控制台与网络面板都没有报错）。重试点的是这个块本身，点 body 没用；点一次不好就整页重载。
         # 恢复后这个块可能还留在 DOM 里但不可见，所以只认可见的
+        # 页面恢复后占位块还可能留着（有高度但页面内容已经在旁边），所以要看占位块所在那一页的正文里除占位文案外还有没有文字
+        # （正文要取占位块自己那一页的：登录后会留着别的页，取第一个正文会误判）
         stuck = "(() => { const e = [...document.querySelectorAll('.uni-async-error')].find(x => x.getBoundingClientRect().height > 0); if (!e) return false; e.click(); return true; })()"
         for i in range(3):
             if not self.ws.eval(stuck):
@@ -335,8 +341,8 @@ class Browser:
             if i == 1:
                 self.ws.call("Page.reload")
             self.pump(5)
-        if self.ws.eval("(() => { const e = document.querySelector('.uni-async-error'); return !!(e && e.getBoundingClientRect().height > 0); })()"):
-            print('  !! 页面组件加载失败且重试无效:', path, '控制台:', ' | '.join(dict.fromkeys(self.problems))[:400], flush=True)
+        if self.ws.eval("(() => { const e = [...document.querySelectorAll('.uni-async-error')].find(x => x.getBoundingClientRect().height > 0); if (!e) return false; return !(e.closest('uni-page-body') || document.body).innerText.replace(/连接服务器超时|点击屏幕重试/g, '').trim(); })()"):
+            print('  ? 正文为空且留着加载失败占位块（需看截图确认）:', path, '控制台:', ' | '.join(dict.fromkeys(self.problems))[:400], flush=True)
         self.wait_api()
         self.pump(0.5)
 
@@ -412,10 +418,12 @@ def watchdog():
 
 
 def open_side(k, mobile, need_pw=True):
+    if os.environ.get('E2E_NOLOGIN'):
+        need_pw = False          # 游客端等没有可用测试账号时：不登录，只看公开页面
     o, u = side(k)
     b = Browser(o, mobile)
     try:
-        r = b.login(u, read_pw(k)) if need_pw else None
+        r = b.login(u, read_pw(k)) if need_pw else b.nav('/', 6)
     except BaseException:
         b.close()        # 登录失败也要关浏览器，否则无头 Chrome 越积越多，后面的页面加载全部超时
         raise
@@ -802,23 +810,108 @@ def cmd_shotcmp(a):
     return 0 if tot == 0 else 1
 
 
+# 每个可见文字块的祖先链（自元素往上 12 层），每层一个数组，下标含义见 PROPS
+WHY_JS = r"""
+const out = {}; const seen = new Map();
+for (const e of document.querySelectorAll('body *')) {
+  if (e.children.length) continue;
+  const t = (e.textContent||'').trim(); if (!t) continue;
+  const b = e.getBoundingClientRect(); if (b.width < 1 || b.height < 1 || b.top >= 900 || (e.checkVisibility && !e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))) continue;
+  const k0 = t.slice(0, 40); const key = k0 + '#' + (seen.get(k0) || 0); seen.set(k0, (seen.get(k0) || 0) + 1);
+  const chain = []; let p = e;
+  for (let i = 0; p && i < 12; i++, p = p.parentElement) { const c = getComputedStyle(p), r = p.getBoundingClientRect(); chain.push([p.tagName.replace('UNI-','') + '.' + String(p.className).slice(0, 44), c.display, c.flexDirection, c.flexWrap, c.justifyContent, c.alignItems, c.textAlign, Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10, Math.round(r.top * 10) / 10, c.paddingTop, c.marginTop, c.flexShrink, c.position, c.fontSize, c.lineHeight, c.height, c.flexGrow, c.flexBasis, c.whiteSpace, c.width]); }
+  out[key] = chain;
+}
+return out;
+"""
+
+
+# 祖先链每层的属性下标 → 名字。w/h/top 是量出来的位置，其余是计算样式
+PROPS = ((1, 'display'), (2, 'dir'), (3, 'wrap'), (4, 'justify'), (5, 'align'), (6, 'textAlign'), (7, 'w'), (8, 'h'), (9, 'top'),
+         (10, 'padT'), (11, 'marT'), (12, 'shrink'), (13, 'pos'), (14, 'fs'), (15, 'lh'), (16, 'h'), (17, 'grow'), (18, 'basis'),
+         (19, 'ws'), (20, 'w'))
+# 两版取值不同、但排布效果相同的属性值（相对定位≡静态、view 默认不收缩、left≡start、主轴起点≡normal、交叉轴拉伸≡normal），不算命中
+INTRINSIC = {'shrink': {('0', '1')}, 'pos': {('relative', 'static')}, 'textAlign': {('left', 'start')},
+             'justify': {('flex-start', 'normal')}, 'align': {('stretch', 'normal')}}
+
+
+def collect_results():
+    """读两版 scenario 日志里的"<名字> => <返回值>"行，返回 {(版, 页号或名字): 返回值}。名字以 @ 开头时是页号。"""
+    res = {}
+    for k in SIDES:
+        for l in open(f'{outdir("log")}/scenario-{k}.log', encoding='utf8'):
+            if ' => ' in l and not l.startswith('['):
+                name, v = l.split(' => ', 1)
+                v = json.loads(v)
+                res[(k, int(name[1:]) if name[0] == '@' else name)] = json.loads(v) if isinstance(v, str) else v
+    return res
+
+
+def run_steps(f, steps, mobile=False):
+    """步骤写进 f、交给两版的 scenario 各跑一遍，返回 collect_results()；有一版跑失败返回 None。"""
+    json.dump(steps, open(f, 'w', encoding='utf8'), ensure_ascii=False)
+    if run_parallel('scenario', [f, *(['--mobile'] if mobile else [])], list(SIDES)):
+        return None
+    return collect_results()
+
+
+def cmd_why(a):
+    """两版按文字块对齐祖先链，把"哪一级容器的什么属性不同"归类计数。用法: why <pages.json> <页号,页号> [--mobile] [--reuse 只重新归类，不重新采集]"""
+    pages, idx = load_pages(a[0]), (a[1] if len(a) > 1 and not a[1].startswith('--') else None)
+    mobile = '--mobile' in a
+    f = f'{outdir("why")}/steps.json'
+    steps = [st for i in pick(pages, idx) for st in ({"nav": pages[i], "wait": 8}, {"name": f"@{i}", "js": WHY_JS, "max": 4000000})]
+    if '--reuse' in a:
+        res = collect_results()
+    else:
+        res = run_steps(f, steps, mobile)
+        if res is None:
+            return 1
+    for i in pick(pages, idx):
+        X, B = res.get(('X', i), {}), res.get(('B', i), {})
+        bucket = {}
+        for key, xc in X.items():
+            bc = B.get(key)
+            if not bc or len(xc) != len(bc):
+                continue
+            if abs(xc[0][8] - bc[0][8]) <= 1.6 and abs(xc[0][9] - bc[0][9]) <= 1.6 and xc[0][7] == bc[0][7]:
+                continue
+            # 自下往上找第一处"排布相关属性"不同的祖先；尺寸不同但属性都相同的，记到最近的一级
+            # 运行时固有差异（相对定位≡静态、view 默认不收缩、left≡start、主轴起点≡normal、交叉轴拉伸≡normal）不算命中
+            names = dict(PROPS)
+            eq = lambda j, xv, bv: (xv, bv) in INTRINSIC.get(names[j], ()) or (bv, xv) in INTRINSIC.get(names[j], ())
+            hit = None
+            for d, (x, b) in enumerate(zip(xc[1:7], bc[1:7]), 1):
+                # 量出来的 w/top 不算"排布属性"，属性都相同只是尺寸不同的记到最近的一级
+                diff = [f"{names[j]}:{x[j]}→{b[j]}" for j in names if j not in (7, 9) and x[j] != b[j] and not eq(j, x[j], b[j])]
+                if diff:
+                    hit = (d, x[0], ' '.join(diff), x[0] == bc[d][0])
+                    break
+            if not hit:
+                hit = (1, xc[0][0] if len(xc) > 1 else 'leaf', '仅尺寸/位置不同', True)
+            name = f"↑{hit[0]} {hit[1]}  [{hit[2]}]" + ('' if hit[3] else '  (两版类名不同)')
+            bucket.setdefault(name, []).append(key)
+        print(f'== {i:02d} {pages[i]}：差异文本 {sum(map(len, bucket.values()))}，归为 {len(bucket)} 类')
+        for name, keys in sorted(bucket.items(), key=lambda kv: -len(kv[1]))[:int(os.environ.get('MAXB', '14'))]:
+            print(f'   {len(keys):3d}  {name[:230]}')
+            if os.environ.get('SHOWKEYS'):
+                print('        ', keys[:5])
+    return 0
+
+
 # ============ chain ============
 def cmd_chain(a):
     nav, text = a[0], a[1]
     f = f'{outdir("chain")}/steps.json'
-    json.dump([{"nav": nav, "wait": 8}, {"name": "chain", "js": "const TXT=" + json.dumps(text) + ";" + CHAIN_JS, "max": 20000}],
-              open(f, 'w', encoding='utf8'), ensure_ascii=False)
-    bad = run_parallel('scenario', [f], list(SIDES))
+    res = run_steps(f, [{"nav": nav, "wait": 8}, {"name": "chain", "js": "const TXT=" + json.dumps(text) + ";" + CHAIN_JS, "max": 20000}])
+    if res is None:
+        return 1
     for k in SIDES:
-        if k in bad:
-            continue
-        v = None
-        for l in open(f'{outdir("log")}/scenario-{k}.log', encoding='utf8'):
-            if l.startswith('chain =>'):
-                v = json.loads(l[l.index('=> ') + 3:])
+        v = res.get((k, 'chain'))
         print(f'[{k}]', '没找到这段文字' if not v else '')
         for e in (v or []):
             print('   ' + '\n   '.join(e))
+
 
 
 # ============ mbmt ============
@@ -869,11 +962,13 @@ if __name__ == '__main__':
         sys.exit(cmd_recheck(a))
     if cmd == 'pair':
         sys.exit(cmd_pair(a))
+    if cmd == 'why':
+        sys.exit(cmd_why(a))
     if cmd == 'chain':
         cmd_chain(a)
         sys.exit(0)
     pos = SIDE_AT.get(cmd)
-    if pos is not None and a[pos] == 'XB':
+    if pos is not None and len(a) > pos and a[pos] == 'XB':
         sys.exit(1 if run_parallel(cmd, a[:pos] + a[pos + 1:], list(SIDES)) else 0)
     fn = {'scenario': cmd_scenario, 'geo': cmd_geo, 'ovf': cmd_ovf, 'shots': cmd_shots, 'sweep': cmd_sweep}.get(cmd)
     if fn:
