@@ -15,7 +15,7 @@
 | 链式处理 | `result.onSuccess(data -> {...}).onError(data -> {...})`（块 lambda 消歧，禁造型） | — |
 | 货币计算 | `MoneyUtils` | 金额以 long（分）为单位，禁止浮点 |
 | 数据校验 | `ValidateUtils.isXxx(value)` | 覆盖字符串/整数/身份证/手机号等 |
-| 数据脱敏 | `MaskUtils.maskXxx(value)` | 所有方法 mask 前缀；null 返回 null；手机/身份证用 `maskChinaMobile/maskChinaIdCard` |
+| 数据脱敏 | `MaskUtils.maskXxx(value)` | 所有方法 mask 前缀；null 返回 null；手机/身份证用 `maskCnMobile/maskCnIdCard` |
 | JSON序列化 | `JsonUtils.toString(object)` | — |
 | JSON反序列化 | `JsonUtils.parse(json, Class)` 或 `parse(json, new TypeReference<List<T>>(){})` | parse 失败抛 RuntimeException 且 message **含原始数据**，对外边界必须 catch + 固定文案，禁止回传 `e.getMessage()` |
 | AES加密 | `AESUtils.encryptString(key, data)` | 推荐自动IV版本（密文自带IV） |
@@ -506,16 +506,16 @@ if (!ValidateUtils.isChinaIdCard(idCard)) {
 
 | 方法 | 示例 |
 |------|------|
-| `maskChinaMobile(mobile)` | 13812345678 → 138****5678 |
+| `maskCnMobile(mobile)` | 13812345678 → 138****5678 |
 | `maskTelephone(tel)` | 01012345678 → 0101*****78 |
-| `maskChinaIdCard(idCard)` | 110101199001011234 → 110101********1234 |
+| `maskCnIdCard(idCard)` | 110101199001011234 → 110101********1234 |
 | `maskPassport(passport)` | E12345678 → E1*****78 |
-| `maskChinaName(name)` | 欧阳修 → 欧**；单字 → `****` |
+| `maskCnName(name)` | 欧阳修 → 欧**；单字 → `****` |
 | `maskBankCard(bankCard)` | 6222021234567890 → 6222********7890 |
 | `maskEmail(email)` | alice@example.com → a****@example.com（域名完整保留） |
-| `maskChinaUscc(uscc)` | 911101081234561234 → 9111**********1234 |
-| `maskChinaTaxNo(taxNo)` | 同 USCC，兼容 15/18/20 位税号 |
-| `maskChinaPlateNo(plateNo)` | 京A12345 → 京A*****（前2位保留） |
+| `maskCnUscc(uscc)` | 911101081234561234 → 9111**********1234 |
+| `maskCnTaxNo(taxNo)` | 同 USCC，兼容 15/18/20 位税号 |
+| `maskCnPlateNo(plateNo)` | 京A12345 → 京A*****（前2位保留） |
 | `maskAddress(addr)` | 保留前6位（省市区），其余填星 |
 | `maskImei(imei)` | 490154203237518 → 490154*******18（前6 TAC 后2） |
 | `maskWechatId(wxId)` | alice_wx → a******x（首+尾，长度≤2 整体 `****`） |
@@ -526,7 +526,7 @@ if (!ValidateUtils.isChinaIdCard(idCard)) {
 log.info("login failed, token={}", MaskUtils.maskSecret(token));
 
 // 接口返回脱敏（手机号展示用按长度填星）
-user.setMobile(MaskUtils.maskChinaMobile(user.getMobile()));
+user.setMobile(MaskUtils.maskCnMobile(user.getMobile()));
 ```
 
 ## JsonUtils

@@ -575,7 +575,7 @@ return ResponseData.errorCode(CommonResponseCode.ENTITY_UPDATE_ERROR);
 | `UUID.randomUUID()` 做业务 ID | `dao.getSequenceId(Class)` — 分布式序列 | `uw.dao.DaoManager` |
 | 手写日志记录（Web 场景） | `AuthServiceHelper.logRef()` / `logInfo()` | `uw.auth.service.AuthServiceHelper` |
 | 手写系统日志（非 Web 场景） | `AuthServiceHelper.logSysInfo(...)` | `uw.auth.service.AuthServiceHelper` |
-| 手写数据脱敏 | `MaskUtils.maskChinaMobile()` / `maskChinaIdCard()` / `maskSecret()` 等 | `uw.common.util.MaskUtils` |
+| 手写数据脱敏 | `MaskUtils.maskCnMobile()` / `maskCnIdCard()` / `maskSecret()` 等 | `uw.common.util.MaskUtils` |
 | 手写 HmacSha256 | `HmacUtils.sign()` / `verify()` | `uw.common.util.HmacUtils` |
 
 ### ResponseData 模块
