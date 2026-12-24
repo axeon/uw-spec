@@ -482,7 +482,7 @@ if (!ValidateUtils.isChinaIdCard(idCard)) {
 
 > **包路径**：`uw.common.util.MaskUtils`
 
-数据脱敏工具。null 输入返回 null，不抛异常。**所有方法统一 `mask` 前缀**。过短无法保留明文片段时整体返回 `FULL_MASK`（`****`）。脱敏仅用于回显/日志/展示，**不可作为加密手段**。
+数据脱敏工具。null 输入返回 null，不抛异常。**所有方法统一 `mask` 前缀**。过短无法保留明文片段时整体返回 `TOO_SHORT_MASK`（`****`）。脱敏仅用于回显/日志/展示，**不可作为加密手段**。
 
 > ⚠️ 本类**没有** `desensitize` / `hide` 等方法名，也**没有**不带 mask 前缀的 `email`/`phone`/`ipv4` 等方法（避免与取值类方法混淆）。所有公开方法都是 `maskXxx`。
 
@@ -512,10 +512,10 @@ if (!ValidateUtils.isChinaIdCard(idCard)) {
 | `maskPassport(passport)` | E12345678 → E1*****78 |
 | `maskCnName(name)` | 欧阳修 → 欧**；单字 → `****` |
 | `maskBankCard(bankCard)` | 6222021234567890 → 6222********7890 |
-| `maskEmail(email)` | alice@example.com → a****@example.com（域名完整保留） |
+| `maskEmail(email)` | alice@example.com → a***e@e*****e.com（本地部分与域名都保留首尾各 1 位） |
 | `maskCnUscc(uscc)` | 911101081234561234 → 9111**********1234 |
 | `maskCnTaxNo(taxNo)` | 同 USCC，兼容 15/18/20 位税号 |
-| `maskCnPlateNo(plateNo)` | 京A12345 → 京A*****（前2位保留） |
+| `maskCnPlateNo(plateNo)` | 京A12345 → 京A1**45（前3位+末2位保留） |
 | `maskAddress(addr)` | 保留前6位（省市区），其余填星 |
 | `maskImei(imei)` | 490154203237518 → 490154*******18（前6 TAC 后2） |
 | `maskWechatId(wxId)` | alice_wx → a******x（首+尾，长度≤2 整体 `****`） |
