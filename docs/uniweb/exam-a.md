@@ -23,7 +23,7 @@
 
 | 接口 | 业务逻辑 |
 |------|---------|
-| `list` | 分页查询当前租户商品列表（`AuthQueryParam` 自动注入 saasId） |
+| `list` | 分页查询当前租户商品列表（`AuthPageQueryParam` 自动注入 saasId） |
 | `load` | 按 ID 加载商品详情，使用 `AuthIdQueryParam` 确保租户隔离 |
 | `save` | 新建商品：分配序列 ID → 设置 `createDate` / `saasId` → 保存 → 成功后清 `FusionCache` 缓存 |
 | `enable` | 启用商品：先 `logRef` 记录业务引用 → 用 `AuthIdStateQueryParam` 查 DISABLED 状态商品 → 改为 ENABLED → 更新 |
@@ -172,16 +172,16 @@
 **要求实现**：
 
 1. 翻译表 `product_info_lang` 的字段设计（`product_id` / `lang` / `product_name` / `product_desc` / `state`）
-2. `listLang(AuthQueryParam param)` Controller 方法：
+2. `listLang(AuthPageQueryParam param)` Controller 方法：
    - 获取当前语言：`LocaleHelper.getResolvedLanguageTag()`
    - 默认语言优化：当前语言 == 默认语言时，直接调标准 `list`（无需 LEFT JOIN）
-   - 非默认语言：LEFT JOIN `product_info_lang`，`COALESCE` 降级取值
+   - 非默认语言：LEFT JOIN `product_info_lang`，`COALESCE` 降级取值（JOIN 写进 `SELECT_SQL` 并包成子查询，仍走 `dao.list(Class, param)`，`$rt` 与总数照常生效）
    - API 命名 `listLang` 与标准 `list` 区分
 
 **考核要点**：
 - 翻译表命名规范（`{主表名}_lang`）
 - 外键字段命名（`{实体}_id`，如 `product_id`）
-- LEFT JOIN + COALESCE 降级逻辑
+- LEFT JOIN + COALESCE 降级逻辑（只换主体 SQL，不手写 `LIMIT ?,?`）
 - `LocaleHelper.getResolvedLanguageTag()` 从 `Accept-Language` 解析
 - 默认语言优化（避免不必要的 JOIN）
 - API 命名 `listLang` / `loadLang`

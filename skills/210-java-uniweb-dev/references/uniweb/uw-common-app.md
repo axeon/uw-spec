@@ -8,8 +8,9 @@
 
 | 我要做什么 | 用什么 | 关键约束 |
 |-----------|--------|---------|
-| 权限查询参数 | `AuthQueryParam`（自动注入saasId） | 仅限 Controller 层 |
-| 指定ID查询 | `new AuthIdQueryParam(saasId, id)` | Helper 层可用 |
+| 分页查询参数（SaaS 端） | `AuthPageQueryParam`（无参构造自动绑定 saasId） | 无参构造依赖登录令牌，仅限 Controller 层；分页列表只能用 `PageQueryParam` 子类 |
+| 不分页查询参数（SaaS 端） | `AuthQueryParam`（自动绑定 saasId） | 用于 `queryForObject` / `update` / `delete`；**不能传给 `dao.list`** |
+| 指定ID查询 | `new AuthIdQueryParam(saasId, id)` / `new AuthIdStateQueryParam(saasId, id, state)` | 显式传 saasId，任何层可用 |
 | 数据历史记录 | `SysDataHistoryHelper.saveHistory(entity, remark)` | 更新前保存 |
 | 取应用版本（版本号、提交号、分支） | `SysAppInfoHelper.getAppInfo()`（静态） | 不注入；版本来自构建时生成的 `git.properties` |
 
@@ -56,41 +57,54 @@ public static void main(String[] args) {
 ```
 QueryParam (uw.common.dto)
 ├── IdQueryParam          — id / ids
-├── IdStateQueryParam     — id / ids + state / states / stateGte / stateLte
-├── AuthQueryParam        — saasId / mchId / userId / userType（自动绑定）
+├── IdStateQueryParam     — id / ids + state / states / stateGte / stateLte / stateGt / stateLt
+├── AuthQueryParam        — saasId / mchId / userId / userType（无参构造只自动绑定 saasId，且仅 C 端/SaaS 端用户）
 ├── AuthIdQueryParam      — Auth + id / ids
-└── AuthIdStateQueryParam — Auth + id / ids + state
+└── AuthIdStateQueryParam — Auth + id / ids + state / states / stateGte / stateLte / stateGt / stateLt
 
 PageQueryParam (uw.common.dto)
 ├── AuthPageQueryParam    — saasId / mchId / userId / userType（自动绑定）
-├── SysCritLogQueryParam  — 系统关键日志查询（mchId/userId/userType 继承自 AuthPageQueryParam）
-└── SysDataHistoryQueryParam — 数据历史查询（mchId/userId/userType 继承自 AuthPageQueryParam）
+├── SysCritLogQueryParam  — 系统关键日志查询（自带 id/mchId/userId/userType/groupId 等筛选字段）
+└── SysDataHistoryQueryParam — 数据历史查询（自带 id/mchId/userId/userType/groupId 等筛选字段）
 ```
 
-> ⚠️ **字段遮蔽陷阱**：自定义 QueryParam 继承 `AuthPageQueryParam` / `AuthQueryParam` 时，**切勿**重新声明 `saasId/mchId/userId/userType` 字段。`uw-dao` 的 `QueryParamUtils` 会遍历整个继承链收集 `@QueryMeta`，重复字段会导致同一 WHERE 条件被注入两次且反射读到错误对象。如需新增权限字段（如 `groupId`），使用父类未占用的名称。
+> ⚠️ **字段遮蔽陷阱**：自定义 QueryParam 继承 `AuthPageQueryParam` / `AuthQueryParam` 时，**切勿**重新声明 `saasId/mchId/userId/userType` 字段。`uw-dao` 的 `QueryParamUtils` 会遍历整个继承链收集 `@QueryMeta`，父子类同名字段各生成一个条件；自动绑定写的是父类字段，而 `setSaasId` 只写子类字段，结果里会多出一个来源不明的 `saas_id=?`。如需新增权限字段（如 `groupId`），使用父类未占用的名称。
 
 ### AuthQueryParam — 权限查询参数
 
 构造：`new AuthQueryParam()` 自动注入 saasId，或 `new AuthQueryParam(saasId)` 手动指定。
 
+**不分页**：`AuthQueryParam` 直接继承 `QueryParam`，只能传给 `queryForObject` / `update` / `delete`；分页列表要换成 `AuthPageQueryParam`。
+
+自动绑定的范围（`Auth*QueryParam` 全系相同）：仅当当前用户类型是 C 端或 SaaS 端（`GUEST` / `SAAS` / `MCH`）时，把令牌里的 saasId 写进 `saasId`；`RPC` / `ROOT` / `OPS` / `ADMIN` 不绑定，看全部数据。`mchId` / `userId` / `userType` 不自动绑定。
+
 链式绑定方法：`bindUserId()` / `bindMchId()` / `bindUserType()`
 
 ```java
-@GetMapping("/list")
-public ResponseData<PageList<User>> list(AuthQueryParam param) {
-    return dao.list(User.class, param);
-}
-
-@GetMapping("/my-list")
-public ResponseData<PageList<Order>> myList(AuthQueryParam param) {
-    param.bindUserId().bindMchId();
-    return dao.list(Order.class, param);
+@GetMapping("/load")
+public ResponseData<Order> load(@RequestParam long id, AuthQueryParam param) {
+    // SaaS 端用户已自动带 saas_id，再按主键收窄
+    param.ADD_EXT_COND_PARAM("id", id);
+    return dao.queryForObject(Order.class, param);
 }
 ```
 
 ### AuthPageQueryParam — 权限分页查询参数
 
-继承 PageQueryParam，默认构造自动绑定 saasId。支持 `bindUserId()` / `bindMchId()` / `bindUserType()`。
+继承 PageQueryParam，默认构造自动绑定 saasId（范围见上）。支持 `bindUserId()` / `bindMchId()` / `bindUserType()`。
+
+```java
+@GetMapping("/list")
+public ResponseData<PageList<User>> list(AuthPageQueryParam param) {
+    return dao.list(User.class, param);
+}
+
+@GetMapping("/my-list")
+public ResponseData<PageList<Order>> myList(AuthPageQueryParam param) {
+    param.bindUserId().bindMchId();
+    return dao.list(Order.class, param);
+}
+```
 
 ### IdQueryParam — ID查询参数
 
@@ -98,7 +112,7 @@ public ResponseData<PageList<Order>> myList(AuthQueryParam param) {
 
 ### IdStateQueryParam — ID+状态查询参数
 
-额外字段：`state` / `states` / `stateGte` / `stateLte`
+额外字段：`state` / `states` / `stateGte` / `stateLte` / `stateGt` / `stateLt`。构造器：`new IdStateQueryParam(id, state)`（单个状态）、`new IdStateQueryParam(id, states...)`（状态集合），以及 `ids` 数组版本。常用于按主键取一行：`dao.queryForObject(Class, new IdStateQueryParam(id, 0, 1))`。
 
 ### AuthIdQueryParam — Auth+ID查询参数
 
@@ -112,6 +126,8 @@ public ResponseData<PageList<Order>> myList(AuthQueryParam param) {
 构造器：
 - `(id, state)` / `(id, states...)` / `(ids, state)` / `(ids, states...)` — 自动绑定
 - `(saasId, id, state)` / `(saasId, id, states...)` 等 — 手动指定
+
+额外字段：`state` / `states` / `stateGte` / `stateLte` / `stateGt` / `stateLt`，与 `IdStateQueryParam` 同义。可变参数构造器不带状态值时（`new AuthIdStateQueryParam(saasId, id)`）不生成 `state in (?)` 条件，只按 id 与 saas_id 取行；需要"已删除/未删除"这类范围时用链式 `stateGte(0)` / `stateGt(0)` / `stateLt(0)`，不要用 `ADD_EXT_COND("state>=?", 0)` 手拼。
 
 ### SysCritLogQueryParam — 系统关键日志查询
 
@@ -275,8 +291,8 @@ result.onSuccess(updated -> {
 
 自定义 QueryParam 继承 `AuthPageQueryParam` / `AuthQueryParam` 时，**禁止**重新声明 `saasId` / `mchId` / `userId` / `userType` 字段及其 `@QueryMeta`/getter/setter。
 
-- `uw-dao` 的 `QueryParamUtils.loadQueryParamMetaInfo` 会遍历整个继承链收集 `@QueryMeta`，子类与父类同名字段会导致同一 WHERE 条件被注入两次，且反射读取到错误的对象字段。
-- 如需新增权限维度（如 `groupId`），使用父类未占用的名称；`SysCritLogQueryParam` / `SysDataHistoryQueryParam` 已删除重复字段，仅保留父类未定义的 `groupId`。
+- `uw-dao` 的 `QueryParamUtils.loadQueryParamMetaInfo` 会遍历整个继承链收集 `@QueryMeta`，子类与父类同名字段各生成一个条件：自动绑定写父类字段、`setXxx` 写子类字段，两条条件的取值来源不同，排查"WHERE 里为什么有两个 `saas_id`"非常绕。
+- 如需新增权限维度（如 `groupId`），使用父类未占用的名称。
 
 ### 关键日志（CritLog）可靠性
 

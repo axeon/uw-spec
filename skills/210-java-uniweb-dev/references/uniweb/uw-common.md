@@ -144,7 +144,7 @@ String json = dao.load(User.class, id).map(resp -> JsonUtils.toString(resp));
 
 // 5. 链式数据组装（父子表联查）
 @GetMapping("/listEx")
-public ResponseData<PageList<OrderEx>> listEx(AuthQueryParam param) {
+public ResponseData<PageList<OrderEx>> listEx(AuthPageQueryParam param) {
     return dao.list(OrderEx.class, param).onSuccess(orders -> {
         if (orders.isEmpty()) return;
         long[] ids = orders.stream().mapToLong(OrderEx::getId).toArray();

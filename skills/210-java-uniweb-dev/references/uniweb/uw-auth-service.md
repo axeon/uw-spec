@@ -175,7 +175,7 @@ public class UserController {
     // 示例2：方法级别声明（继承类配置，可覆盖）
     @GetMapping("/list")
     @MscPermDeclare(name = "用户列表", auth = AuthType.PERM, log = ActionLog.REQUEST)
-    public ResponseData<PageList<User>> list(AuthQueryParam param) {
+    public ResponseData<PageList<User>> list(AuthPageQueryParam param) {
         return userService.list(param);
     }
 

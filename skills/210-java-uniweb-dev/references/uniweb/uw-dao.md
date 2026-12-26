@@ -32,8 +32,10 @@ uw:
 | 更新(主键) | `dao.update(entity)` | 差量更新：仅写 setter 触发过的字段；需先 `load` 再改 |
 | 条件更新 | `dao.update(entity, QueryParam)` | entity 字段全量写入 SET，QueryParam 生成 WHERE |
 | 按ID加载 | `dao.load(Class, id)` | 走**读库**（未配读库时回退写库）；加载后 `_IS_LOADED=true` |
-| 列表查询(QueryParam) | `dao.list(Class, QueryParam)` 或 `dao.queryForList(Class, QueryParam)` | QueryParam 仅限 Controller 层 |
-| 列表查询(SQL) | `dao.list(Class, "SELECT * FROM t WHERE ...", params)` | SQL 以 SELECT * FROM 开头 |
+| 分页列表 | `dao.list(Class, PageQueryParam)` | 参数是 `PageQueryParam` 子类，`$rt` 决定查数据 / 计数；见「Controller 分页列表」 |
+| 取全部行(不加 limit) | `dao.list(Class, "SELECT * FROM t WHERE ...", params)` 或 `dao.list(Class, queryParam)`（`QueryParam` 子类） | 不分页、不计数、不看 `$rt` |
+| SQL 分页 | `dao.list(Class, sql, params, startIndex, resultNum, autoCount)` | 不看 `$rt`，分页与计数全靠入参 |
+| 条件取值/单行/更新/删除 | `dao.queryForObject(Class, queryParam)`、`dao.queryForValue(Class, queryParam)`、`dao.update(entity, queryParam)`、`dao.delete(Class, queryParam)` | WHERE 由 QueryParam 生成 |
 | 查单条 | `dao.queryForObject(Class, QueryParam)` 或 `dao.queryForObject(Class, sql, params)` | 禁止 list + get(0) |
 | 查计数值 | `dao.queryForValue(Long.class, "SELECT COUNT(*) ...", params)` | 包装类型 NULL 返回 null；禁止 list+size() |
 | 查值列表 | `dao.queryForValueList(Class, "SELECT col ...", params)` | 多行单列 |
@@ -99,15 +101,17 @@ uw:
 | `delete(T entity)` | `ResponseData<Integer>` | 删除 |
 | `delete(Class<T>, QueryParam)` | `ResponseData<Integer>` | 条件删除 |
 | `load(Class<T>, Serializable id)` | `ResponseData<T>` | 按主键加载 |
-| `list(Class<T>, String sql)` | `ResponseData<PageList<T>>` | SQL列表 |
-| `list(Class<T>, String sql, Object[])` | `ResponseData<PageList<T>>` | 带参SQL列表 |
-| `list(Class<T>, PageQueryParam)` | `ResponseData<PageList<T>>` | QueryParam列表 |
+| `list(Class<T>, String sql)` / `list(Class<T>, String sql, Object[])` | `ResponseData<PageList<T>>` | 全部行，不分页、不计数、不看 `$rt` |
+| `list(Class<T>, String sql, int startIndex, int resultNum[, boolean autoCount])` | `ResponseData<PageList<T>>` | 手给分页参数，不看 `$rt` |
+| `list(Class<T>, PageQueryParam)` | `ResponseData<PageList<T>>` | **分页列表用这个**，按 `$rt` 查数据 / 计数 |
 | `queryForObject(Class<T>, String sql, Object[])` | `ResponseData<T>` | 查单条 |
 | `queryForObject(Class<T>, QueryParam)` | `ResponseData<T>` | QueryParam查单条 |
 | `queryForValue(Class<T>, String sql, Object[])` | `ResponseData<T>` | 查标量值 |
 | `queryForValueList(Class<T>, String sql, Object[])` | `ResponseData<List<T>>` | 查值列表 |
 | `queryForRowSet(String sql, Object[])` | `ResponseData<PageRowSet>` | 查行列结果 |
-| `queryForList(...)` | `ResponseData<PageList<T>>` | list() 的别名重载集 |
+| `queryForList(...)` | `ResponseData<PageList<T>>` | list() 的别名重载集，语义相同 |
+| `update(T entity, QueryParam)` | `ResponseData<Integer>` | 条件更新（WHERE 由 QueryParam 生成） |
+| `queryForValue(Class<T>, QueryParam)` / `queryForValueList(Class<T>, QueryParam)` | `ResponseData<T>` / `ResponseData<List<T>>` | 标量 / 值列表，须先设 `SELECT_SQL` |
 | `execute(String sql, Object[])` | `ResponseData<Integer>` | 执行DML |
 | `getLatestErrors()`（静态） | `List<Throwable>` | 取走当前线程上报错的 dao 调用的原始异常，见「取 SQL 失败原因」 |
 
@@ -247,75 +251,169 @@ public class User implements DataEntity {
 
 ## QueryParam / PageQueryParam
 
-> **包路径**：`uw.common.dto.QueryParam` / `uw.common.dto.PageQueryParam`（位于 uw-common）
+> **包路径**：`uw.common.dto.QueryParam` / `uw.common.dto.PageQueryParam`（位于 uw-common）；鉴权系子类在 `uw.common.app.dto`（uw-common-app）；`@QueryMeta` 在 `uw.dao.annotation`（uw-dao）。
 
-自定义查询参数类继承 `PageQueryParam<Self>`（带分页）或 `QueryParam<Self>`，用 `@QueryMeta` 标注查询字段。
+查询参数是"把筛选、排序、分页写成类型化对象，由 uw-dao 生成 `WHERE`/`ORDER BY`/分页"的唯一机制：条件全部参数化、排序列走白名单、分页与计数由框架按 `$rt` 执行。**能用 QueryParam 表达的查询不要手拼 WHERE。**
 
-**QueryParam 常量与链式方法**：
+### 类体系与选型
 
-| 项 | 说明 |
-|----|------|
-| `SORT_NONE=0` / `SORT_ASC=1` / `SORT_DESC=2` | 排序常量 |
-| `ADD_SORT(name, type)` | 链式追加排序（返回 self） |
-| `SORT_NAME(String...)` / `SORT_TYPE(Integer...)` | 批量设排序 |
-| `SELECT_SQL(String)` | 覆盖默认 `select * from table`（禁止网络传入） |
-| `LIKE_QUERY_ENABLE(boolean)` | 开关 like 查询（默认 true） |
-| `LIKE_QUERY_PARAM_MIN_LEN(int)` | like 最小长度（默认3，短于此转 = 查询） |
-| `ADD_EXT_COND_SQL(String)` | 追加无参数 where 片段 |
-| `ADD_EXT_COND(expr, value)` | 追加参数化 where（expr 含 `?`） |
-| `ADD_EXT_COND_PARAM(col, value)` | 追加 `col=?` 等值条件 |
-| `ALLOWED_SORT_PROPERTY()` | 覆盖：返回 `Java属性名 -> 列名` 映射（防排序注入） |
-
-**PageQueryParam 分页字段**（HTTP 参数别名 `$pg/$rn/$si/$rt`）：
-
-| 字段 | 别名 | 默认 | 说明 |
-|------|------|------|------|
-| `PAGE` | `$pg` | 1 | 页码（从1起） |
-| `RESULT_NUM` | `$rn` | 10 | 每页条数 |
-| `START_INDEX` | `$si` | 0 | 起始偏移（优先于 PAGE） |
-| `REQUEST_TYPE` | `$rt` | 1 | 0=仅计数, 1=仅数据, 2=数据+计数 |
-
-链式：`param.PAGE(2).RESULT_NUM(20).REQUEST_TYPE(PageQueryParam.REQUEST_ALL)`
-
-**@QueryMeta 表达式**：
-
-```java
-@QueryMeta(expr = "user_name like ?")                 // LIKE（受最小长度保护）
-@QueryMeta(expr = "status = ?")                       // 等值
-@QueryMeta(expr = "create_date >= ?")                 // 范围
-@QueryMeta(expr = "create_date >= ? and create_date <= ?")  // 双占位符，同一值绑定两次
-@QueryMeta(expr = "id in (?)")                        // IN（List/数组自动展开占位符）
-@QueryMeta(expr = "age between ? and ?")              // BETWEEN（长度2数组）
-@QueryMeta(expr = "state >= 0")                       // 无占位符（字段非null即激活）
+```
+QueryParam<Self>                      不分页：queryForObject / update / delete 的条件；用 SELECT_SQL 后可查任意 SQL
+├── PageQueryParam                    分页：list / queryForList；链式方法返回 PageQueryParam（不是子类）
+├── IdQueryParam                      id / ids
+│   └── IdStateQueryParam             + state / states / stateGte / stateLte / stateGt / stateLt
+└── AuthQueryParam                    + saasId / mchId / userId / userType（无参构造自动绑定 saasId）
+    ├── AuthPageQueryParam            分页版
+    ├── AuthIdQueryParam              Auth + id / ids
+    │   └── AuthIdStateQueryParam     + state / states / stateGte / stateLte / stateGt / stateLt
+    ├── SysCritLogQueryParam          关键操作日志（分页）
+    └── SysDataHistoryQueryParam      数据历史（分页）
 ```
 
-**QueryParam 定义示例**：
+| 我要做什么 | 用什么 | 说明 |
+|-----------|--------|------|
+| Controller 分页列表 | 生成的 `XxxQueryParam`（或 `AuthPageQueryParam` 子类）+ `dao.list(Class, queryParam)` | 见下节，**强制** |
+| 按主键取一行（无 saas_id 的表） | `dao.queryForObject(Class, new IdStateQueryParam(id, 0, 1))` | 带 state 限定；只按 id 用 `new IdQueryParam(id)`；无 state 要求直接 `dao.load(Class, id)` |
+| 按主键取 SaaS 实体的一行 | `dao.queryForObject(Class, new AuthIdStateQueryParam(saasId, id, state))` | 自动拼 `id=? and state=? and saas_id=?`，不手写 SQL |
+| 按条件取一行 | `dao.queryForObject(Class, queryParam)` | 生成 SQL 后自动加 `limit 1` |
+| 条件更新 / 条件删除 | `dao.update(entity, queryParam)` / `dao.delete(Class, queryParam)` | WHERE 由 QueryParam 生成 |
+| 服务端临时追加筛选 | `ADD_EXT_COND*` / `ADD_SORT` / `SELECT_SQL` | 网络传不进来，只能代码里设 |
+
+构造器两类语义不同：**无参构造**（`AuthQueryParam` / `AuthPageQueryParam` 及调用 `bindSaasId()` 的重载）从登录令牌取 saasId，依赖鉴权上下文，只能在 Controller 或已有令牌的调用链里用；**带 saasId 的构造器**只是普通赋值，Helper、定时任务、RPC 里都能用。
+
+### Controller 分页列表（强制）
+
+**分页列表接口的参数类型必须是 `PageQueryParam` 的子类，查询走 `dao.list(Class, queryParam)`。** 不用零散 `@RequestParam` 接筛选条件再手拼 SQL，也不在 Controller 里自己取 `START_INDEX()`/`RESULT_NUM()` 再把计数写死。
+
+`$rt`（`REQUEST_TYPE`，默认 1）的三种语义：
+
+| `$rt` | 含义 | 是否查数据 | 是否计数 | 响应 |
+|------|------|-----------|---------|------|
+| `0` | 仅计数 | 否（框架短路，不执行数据查询） | 是 | `list=[]`、`size=0`、`sizeAll=总数` |
+| `1` | 仅数据（默认） | 是 | 否 | `list=当页数据`、`sizeAll=0` |
+| `2` | 数据 + 计数 | 是 | 是 | `list=当页数据`、`sizeAll=总数` |
+
+前端 `useCrud` 的约定：首次加载先发 `$rt=1`，不满一页时直接用 `size` 当总数，满了再发 `$rt=0` 取 `sizeAll`；ES 日志类页面配 `isCombinedFetch`，固定发 `$rt=2` 一次取回。后端只要如实按 `$rt` 执行，两种前端都成立。
+
+**只有接收 `PageQueryParam` 的重载才处理 `$rt`**：
+
+| 重载 | 分页 | 计数 | 处理 `$rt` |
+|------|------|------|-----------|
+| `dao.list(Class, PageQueryParam)`（及带 `tableName` / `connName` 的同族）、`queryForList` 同族 | 是 | 随 `$rt` | **是** |
+| `dao.queryForRowSet(QueryParam)` | 是（是 `PageQueryParam` 时） | 随 `$rt`（`$rt=0` 不短路） | 部分 |
+| `dao.list(Class, sql)` / `dao.list(Class, sql, params)` | **否，返回全部行** | 否 | 否 |
+| `dao.list(Class, sql, startIndex, resultNum[, autoCount])` | 是 | 取决于 `autoCount` | 否 |
+
+SQL 版重载里没有 `PageQueryParam`，`$rt` 无从生效。**生成代码之外的 SQL 版列表调用，绝大多数是想分页却漏了分页参数**（返回全表且 `sizeAll=0`，分页器显示"共 0 条"）。
+
+**筛选条件无法用 `@QueryMeta` 表达、必须手拼 SQL 时**（动态表名、跨表子查询、按参数增减整段条件），照样接收 `PageQueryParam`，自己按 `$rt` 分流：
 
 ```java
-public class UserQueryParam extends PageQueryParam<UserQueryParam> {
-
-    @QueryMeta(expr = "user_name like ?")
-    private String userName;
-
-    @QueryMeta(expr = "status = ?")
-    private Integer status;
-
-    @QueryMeta(expr = "create_date >= ?")
-    private Date createDateBegin;
-
-    @QueryMeta(expr = "create_date <= ?")
-    private Date createDateEnd;
-
-    @Override
-    public Map<String, String> ALLOWED_SORT_PROPERTY() {
-        Map<String, String> map = new LinkedHashMap<>();
-        map.put("createDate", "create_date");
-        map.put("id", "id");
-        return map;
+public ResponseData<PageList<Xxx>> list(String name, PageQueryParam pageQueryParam) {
+    StringBuilder sql = new StringBuilder("select * from t_xxx where 1=1");
+    List<Object> params = new ArrayList<>();
+    if (StringUtils.isNotBlank(name)) {
+        sql.append(" and name like ?");
+        params.add(name);
     }
-    // getter/setter ...
+    //仅计数（$rt=0）：与 dao.list(Class, queryParam) 的短路语义对齐，不查数据
+    if (pageQueryParam.CHECK_ONLY_COUNT()) {
+        return dao.queryForValue(Integer.class, "select count(1) from (" + sql + ") must_alias", params.toArray())
+                .onSuccess(size -> {
+                    return ResponseData.success(new PageList<>(null, pageQueryParam.START_INDEX(), pageQueryParam.RESULT_NUM(), size == null ? 0 : size));
+                });
+    }
+    sql.append(" order by id desc");
+    //计数随 $rt（$rt=1 只取数据、$rt=2 数据带总数），不得写死 true
+    return dao.list(Xxx.class, sql.toString(), params.toArray(), pageQueryParam.START_INDEX(), pageQueryParam.RESULT_NUM(),
+            pageQueryParam.CHECK_AUTO_COUNT());
 }
 ```
+
+先分流再追加 `order by`（计数子查询不需要排序）。参考实现：`MwActivityController.list`（uw-ops-center）、`MydbDataSchemaController`（uw-mydb-center，分表 UNION）、`ShardingTableUtils.listShardUnion`（uw-dao，跨分表分页管线，自带仅计数短路）。
+
+**`PageList` 响应字段**：`list`（数据）、`size`（当页条数）、`sizeAll`（总数）、`startIndex`、`resultNum`、`page`、`pageCount`。`list` 恒为数组（无数据是 `[]`），`sizeAll` 只在计数时非零。
+
+### @QueryMeta 表达式
+
+字段为 `null` 时该条件不出现（唯一的开关就是 null / 非 null）。表达式里的占位符按下面的规则绑定：
+
+| 表达式 | 字段类型 | 生成的条件 | 说明 |
+|--------|---------|-----------|------|
+| `"col=?"` | 任意 | `and col=?` | 等值 |
+| `"col<>?"` / `"col>?"` / `"col>=?"` / … | 数值 / 日期 | `and col>=?` | 范围比较 |
+| `"col like ?"` | String | `and col like ?` | 模糊，规则见下节 |
+| `"col in (?)"` | 数组 / `List` | `and col in (?,?,?)` | 值个数多于占位符时自动展开占位符 |
+| `"col between ? and ?"` | 长度 2 的数组 | `and col between ? and ?` | 区间 |
+| `"c1 like ? or c2 like ?"` | String | 同一个值绑定到每个占位符 | 多列 OR |
+| `"create_date >= ? and create_date <= ?"` | 单值 | 同一个值绑定两次 | — |
+| `"state>=0"` | 任意 | `and state>=0` | 无占位符：字段非 null 即生效 |
+
+生成规则（`QueryParamUtils.parseQueryParam`）：
+
+- 主体是 `SELECT_SQL`；没设则取实体的 `select * from 表名`（分表时用 `tableName` 重载）。
+- 之后恒接 ` where 1=1`，再把各条件依次接上，所以每个条件都要写成 `and` 可接的形式（表达式自带 `and` 时结果会出现 `and and`）。
+- 条件顺序：先本类的 `@QueryMeta` 字段、再父类的（沿继承链向上），最后是 `EXT_COND_MAP`，**`EXT_COND_SQL` 永远在最后**（要覆盖前面条件的 `or` 逻辑只能写在这里）。
+- 多个条件之间恒为 `and`；需要 `or` 就写进同一个表达式（`(a=? or b=?)`）。
+
+### like 规则
+
+- 通配符由调用方给（前端 `request/params.ts` 对白名单关键字字段自动包成 `%值%`；Java 调用方自己拼 `%`），框架不加。
+- **值长度 ≤ `LIKE_QUERY_PARAM_MIN_LEN`（默认 3）时，`like` 自动降级为 `=`，并去掉值里的 `%`**（`%ab%` 长度 4 仍是 like，`%a%` 长度 3 变成 `= 'a'`）。目的是让短关键词走索引。
+- `LIKE_QUERY_ENABLE(false)`：该参数对象里所有 `like` 一律降级为 `=`（同样去掉 `%`），用于精确匹配场景。
+
+### 集合与空值
+
+- `in (?)` 的值是数组或 `List` 时按实际个数展开占位符；**空数组 / 空 `List` 不展开，会留下一个没有值的 `?`，执行时参数个数不符报错**——调用前先判空（空集合语义上是"查不到任何行"，应直接返回空结果，不要带这个条件去查）。
+- 单值的占位符多于 1 个时（`between ? and ?` 给了标量），同一个值重复绑定。
+- `ADD_EXT_COND(expr, null)` / `ADD_EXT_COND_PARAM(col, null)` 的值是 null 时该条件被跳过，可以直接写 `queryParam.ADD_EXT_COND_PARAM("state", state)` 而不用先判 state 是否为 null。
+
+### 附加条件（只能代码里设，网络传不进来）
+
+| 方法 | 作用 | 备注 |
+|------|------|------|
+| `SELECT_SQL(String)` | 替换主体 SQL | 数据源按 SQL 里的表名路由；`queryForValue(Class, QueryParam)` / `queryForValueList(Class, QueryParam)` 没有实体参数，**必须先设 `SELECT_SQL`** |
+| `ADD_EXT_COND(String expr, Object value)` | 参数化条件，如 `"create_date>=?"` | 同一个表达式只能有一个值：**再次用相同表达式调用是覆盖，不是追加** |
+| `ADD_EXT_COND_PARAM(String col, Object value)` | 等值条件，等价 `ADD_EXT_COND(col + "=?", value)` | — |
+| `ADD_EXT_COND_SQL(String sql)` | 无参数的条件片段，多次调用以 `and` 连接 | 片段里不要以 `and` 开头 |
+| `CLEAR_EXT_COND_SQL()` / `CLEAR_EXT_COND_MAP()` | 清除附加条件 | — |
+
+值只能走 `?` 绑定。确需拼进 SQL 的只有表名、列名这类**不由请求决定的**标识符；来自请求的值一律经 `?` 绑定。
+
+### 排序
+
+- 子类覆写 `ALLOWED_SORT_PROPERTY()`，返回 `Java 属性名 → 列名` 的映射；**不覆写就没有任何排序**（`$sn` 被静默忽略），映射里没有的排序名也直接跳过——这是防排序注入的白名单，列名只能写在这里。
+- 代码里：`queryParam.ADD_SORT("createDate", QueryParam.SORT_DESC).ADD_SORT("id", QueryParam.SORT_ASC)`，生成 `order by create_date desc, id asc`；`CLEAR_SORT()` 清除（用来强制固定排序）。
+- 排序追加在整条 SQL 的最后；手拼 SQL 时自己写 `order by`，排序列不得来自请求。
+
+### 鉴权字段的自动绑定
+
+`saasId` / `mchId` / `userId` / `userType` 四个字段是**筛选条件**（`@QueryMeta`），不是自动生效的隔离：
+
+- `Auth*QueryParam` 的无参构造只做一件事：当前用户类型是 C 端或 SaaS 端（`GUEST`、`SAAS`、`MCH`）时，把令牌里的 saasId 写进**父类声明的** `saasId` 字段；平台侧（`RPC`、`ROOT`、`OPS`、`ADMIN`）不写，**看全部数据**。
+- `mchId` / `userId` / `userType` 不自动绑定，需要时调 `bindMchId()` / `bindUserId()` / `bindUserType()`，或用 `setXxx(...)` 显式赋值。
+- 无鉴权上下文（单测、定时任务）里调无参构造会抛 `UnsupportedOperationException`，用带 saasId 的构造器。
+- 自定义类继承 `Auth*QueryParam` 后**禁止重新声明这四个字段**。uw-dao 沿继承链收集 `@QueryMeta`，父子类同名字段各算一个条件：自动绑定写的是父类字段，而 `setSaasId` 只写子类字段，SaaS 端用户访问时会出现 `saas_id=令牌的` 与 `saas_id=请求的` 两个条件（子类字段为 null 时才不出现），排查"为什么多了一个 saas_id 条件"非常绕。需要按 saasId 筛选的平台侧列表，继承 `PageQueryParam` 后自己声明 `saasId`（不自动绑定，纯筛选条件），不要既继承 `Auth*` 又重新声明。
+### HTTP 绑定与 RPC 客户端传参
+
+- 服务端：Spring 按方法参数绑定，别名靠 setter 名——`set$pg` / `set$rn` / `set$si` / `set$rt` / `set$sn(String...)` / `set$st(Integer...)`，业务字段走各自的 setter（`setUserName` 等）。数组类字段前端传逗号串（`states=0,-1`）。
+- 客户端：`QueryParamHelper.buildUriWithParams(url, queryParam)` 把参数对象展开成查询串。**自动剔除 `saasId` / `userId` / `mchId` / `userType` 与内部字段**——这些由被调方按它自己的令牌重新绑定，调用方设了也不会传出去；需要传时用 RPC 接口自己的显式参数。数组与 `List` 按同名多值展开（`ids=1&ids=2`）。
+
+### 陷阱清单
+
+| 陷阱 | 正确做法 |
+|------|---------|
+| 分页接口手拼 SQL，计数写死 `true`、不看 `$rt` | 接收 `PageQueryParam`，`CHECK_ONLY_COUNT()` 时只跑 count，计数传 `CHECK_AUTO_COUNT()` |
+| 用 `dao.list(Class, sql, params)` 当分页列表 | 它返回全部行且不计数；分页用 `dao.list(Class, queryParam)` 或带上 `startIndex` / `resultNum` |
+| 分页查询类没覆写 `ALLOWED_SORT_PROPERTY()` | 前端传了 `$sn` 也无效；补上映射 |
+| `in (?)` 传空数组 | 先判空，空集合直接返回空结果 |
+| `ADD_EXT_COND` 用同一表达式追加多个值 | 相同表达式是覆盖；多值用数组 / `List` 配 `in (?)` |
+| `extends PageQueryParam<Self>` | `PageQueryParam` 不是泛型类，写成 `extends PageQueryParam`；链式 `PAGE()` / `RESULT_NUM()` / `ADD_SORT()` 返回的是 `PageQueryParam`，要继续调子类方法就分开写 |
+| 生成类里 `extends PageQueryParam` 后写 `queryParam.PAGE(2).userName("x")` | 同上，链不到子类方法；改用 setter |
+| 以为 `Auth*QueryParam` 会自动隔离 mchId / userId | 只自动绑定 saasId，且平台侧用户不绑；其余显式 `bind*()` |
+| Helper 里用无参构造的 `Auth*QueryParam` | 无令牌会抛异常；用带 saasId 的构造器或 `AuthIdStateQueryParam(saasId, id, state)` |
+| `queryForValue(Class, queryParam)` 不设 `SELECT_SQL` | 生成的 SQL 没有主体；先 `SELECT_SQL("select count(1) from t")` |
+| 以为不设排序时结果按 id 倒序 | 没有排序就没有顺序保证；要固定顺序就 `ADD_SORT` 或手写 `order by` |
 
 ## 批量更新（BatchUpdateManager）
 

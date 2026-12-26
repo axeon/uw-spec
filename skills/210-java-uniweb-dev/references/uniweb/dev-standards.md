@@ -165,9 +165,22 @@ public class GuestInfoVo {
 
 - 优先使用 `DaoManager`（ResponseData 链式lambda风格），避免使用 `DaoFactory`（抛异常风格）
 - `DaoManager` 通过 `DaoManager.getInstance()` 静态获取，无需 Spring 注入
-- 查询参数使用 QueryParam 系列类（`IdQueryParam`、`AuthQueryParam`、`AuthIdStateQueryParam` 等），**仅限 Controller 层使用**（依赖 Auth 上下文）
-- Helper 层按ID加载**SaaS实体（有saas_id字段）**时使用 `dao.queryForObject(Entity.class, new AuthIdQueryParam(saasId, id))`（自动拼接 `WHERE id=? AND saas_id=?`，无需手写SQL）。**对于无 saas_id 的非SaaS实体可直接 `dao.load(Entity.class, id)`。**需附带 state 条件时使用 `AuthIdStateQueryParam(saasId, id, state)`
+- 查询参数使用 QueryParam 系列类（`IdQueryParam`、`AuthPageQueryParam`、`AuthIdStateQueryParam` 等）。**依赖登录令牌的只有无参构造的 `Auth*` 系列**（自动绑定 saasId），仅限 Controller 层；带 saasId 的构造器与 `Id*` 系列不依赖上下文，任何层可用
+- Helper 层按ID加载**SaaS实体（有saas_id字段）**时使用 `dao.queryForObject(Entity.class, new AuthIdStateQueryParam(saasId, id, state))`（自动拼接 `WHERE id=? AND state=? AND saas_id=?`，无需手写SQL）。**对于无 saas_id 的非SaaS实体可直接 `dao.load(Entity.class, id)`**，要带 state 条件用 `dao.queryForObject(Entity.class, new IdStateQueryParam(id, state))`
 - 批量操作使用 `BatchUpdateManager`
+
+### 分页与查询参数规范
+
+筛选、排序、分页统一写成 `QueryParam` / `PageQueryParam` 对象，由 uw-dao 生成 SQL；细节与陷阱见 [uw-dao.md](uw-dao.md)「QueryParam / PageQueryParam」。
+
+| 规则 | 说明 |
+|------|------|
+| **分页列表一律用 `PageQueryParam` 子类** | Controller 分页列表的参数类型是 `XxxQueryParam` / `AuthPageQueryParam`（或它们的子类），方法体 `return dao.list(Entity.class, queryParam);`。`$rt` 的三种语义（0 仅计数、1 仅数据、2 数据+计数）由框架执行，不要自己取 `START_INDEX()` / `RESULT_NUM()` 再把计数写死 |
+| **不用零散 `@RequestParam` 接筛选条件** | 每个可筛选项是查询参数类上的一个 `@QueryMeta` 字段，值为 null 即不生效，省掉逐个判空拼 SQL；排序靠覆写 `ALLOWED_SORT_PROPERTY()` |
+| **按主键取一行不手写 SQL** | SaaS 实体用 `new AuthIdStateQueryParam(saasId, id, state)`，无 saas_id 的表用 `new IdStateQueryParam(id, state)` |
+| **SQL 版 `dao.list` 只用于"取全部行"或确需手拼的查询** | `dao.list(Class, sql, params)` 不分页、不计数、不看 `$rt`；确需手拼 SQL 的分页列表照样接收 `PageQueryParam`，`CHECK_ONLY_COUNT()` 时只跑 count，计数传 `CHECK_AUTO_COUNT()` |
+| **只换主体 SQL 时用 `SELECT_SQL`** | JOIN、子查询、字段降级写进 `SELECT_SQL`（包成子查询），WHERE / 排序 / 分页 / 计数仍交给 QueryParam；多语言列表按这个写 |
+| **值只走 `?` 绑定** | 来自请求的值不得拼进 SQL；表名、列名这类标识符只能来自代码常量 |
 
 ### 链式调用规范
 
@@ -615,12 +628,22 @@ return ResponseData.errorCode(CommonResponseCode.ENTITY_UPDATE_ERROR);
 | `if (result.isSuccess()) { ... } else { ... }` | `result.onSuccess(...)` / `.onNotSuccess(...)` — 禁止 if-else 判断 ResponseData 状态 |
 | `load`/`queryForObject` 后"查到走A，查不到走B(新建/判重)"用 `isNotSuccess()` 判中断 | 用 **`isError()`** 判中断 — `isNotSuccess()` 对 warn 也为 true，会把"查无数据(返warn)"误判为失败直接 return，新建分支永远走不到（首次注册建库场景必踩：id 恒为 0） |
 | `var result = dao.load(...); return result;` | `return dao.load(...);` — 零中间变量直接返回 |
+| 分页接口手拼 SQL：`dao.list(Class, sql, params, START_INDEX(), RESULT_NUM(), true)` | 接收 `PageQueryParam`，`CHECK_ONLY_COUNT()` 时只跑 count，计数传 `CHECK_AUTO_COUNT()`；能用 `@QueryMeta` 表达的改回 `dao.list(Class, queryParam)` |
+| 分页列表接口用零散 `@RequestParam` 接筛选条件、逐个判空拼 WHERE | 参数类型用 `PageQueryParam` 子类，筛选项写成 `@QueryMeta` 字段 |
+| `dao.list(Class, sql, params)` 当分页列表用 | 它返回全部行、不计数、不看 `$rt`；分页用 `dao.list(Class, queryParam)` |
+| 手写 `"select * from t where saas_id=? and id=?"` 取 SaaS 实体 | `dao.queryForObject(Class, new AuthIdStateQueryParam(saasId, id, state))` |
+| 手写 `"select * from t where id=? and state=?"` 取无 saas_id 的表 | `dao.queryForObject(Class, new IdStateQueryParam(id, state))` |
+| 多语言列表自己写 `JOIN ... LIMIT ?,?` 再调 SQL 版 `dao.list` | JOIN 写进 `SELECT_SQL`（包成子查询），仍走 `dao.list(Class, queryParam)` |
 | `result.getData() != null` 判断成功 | `result.isSuccess()` 或直接用 `onSuccess` / `onNotSuccess` 链式处理 |
 | `dao.beginBatchUpdate()` 不开事务 | **批量更新必须先 `beginTransaction()`**，否则 addBatch 数据被 autoCommit 立即提交，框架抛 TransactionException |
 | 批量提交后不复位 batchSize | `submit()` 后 batchSize 重置为默认 100，连续批量提交需重新 `setBatchSize` |
 | MySQL 批量无 `rewriteBatchedStatements=true` | 连接 URL 须加 `rewriteBatchedStatements=true` 才能真正合并批处理 |
 | `dao.queryForValue` 用基本类型接收 | 查标量值用包装类型（`Long.class`），NULL 返回 null；禁止 list+size() 计数 |
 | `@QueryMeta(expr="id in (?)")` IN 单值 | IN 查询占位符对 List/数组自动展开，单值也用 List/数组 |
+| `like ?` 的值长度 ≤ 3 以为还是模糊查询 | 框架自动降级为 `=` 并去掉 `%`（`LIKE_QUERY_PARAM_MIN_LEN`）；要保持 like 调 `LIKE_QUERY_PARAM_MIN_LEN(0)` |
+| `queryForValue(Long.class, queryParam)` 没设 `SELECT_SQL` | 先 `queryParam.SELECT_SQL("select count(1) from t")`，没有实体参数时主体 SQL 必须给 |
+| Helper / 定时任务里 `new AuthPageQueryParam()` | 无登录令牌会抛异常；用带 saasId 的构造器 |
+| 以为 `AuthPageQueryParam` 会自动隔离 mchId / userId | 只自动绑定 saasId；其余显式 `bindMchId()` / `bindUserId()` |
 | `GlobalResponseAdvice` 场景手动包裹 | Controller 直接 `return` 业务对象/`ResponseData<T>`，框架自动包裹；仅文件下载等用 `@ResponseAdviceIgnore` |
 | Controller 内 try-catch 异常 | `GlobalExceptionAdvice` 自动转为错误响应，Controller 无需 try-catch |
 | `@MscPermDeclare(user = {A, B})` 多类型 | `user()` 为单值，多类型访问需拆分接口 |
@@ -706,6 +729,11 @@ return ResponseData.errorCode(CommonResponseCode.ENTITY_UPDATE_ERROR);
 | 新增权限维度用 `groupId`（已被占用） | 使用父类未占用的字段名；如需 `groupId`，确认父类未定义 |
 | `QueryParam` 不限定可排序字段 | 覆写 `ALLOWED_SORT_PROPERTY()` 返回 `属性名→列名` 映射，防排序注入 |
 | `@QueryMeta(expr="id in (?)")` 传单个值 | IN 查询传 List/数组自动展开占位符 |
+| `@QueryMeta(expr="... in (?)")` 传空数组 / 空 List | 留下没有值的 `?`，执行报参数个数不符；先判空，空集合直接返回空结果 |
+| `dao.list(User.class, authQueryParam)`（`AuthQueryParam` 不分页，编译不过） | 分页用 `AuthPageQueryParam` 或其子类 |
+| `class XxxQueryParam extends PageQueryParam<XxxQueryParam>` | `PageQueryParam` 不是泛型类：`extends PageQueryParam` |
+| 分页查询类不覆写 `ALLOWED_SORT_PROPERTY()` 就指望 `$sn` 生效 | 覆写并返回 `属性名→列名` 映射，否则不排序 |
+| `ADD_EXT_COND("expr", a)` 之后再 `ADD_EXT_COND("expr", b)` 想追加第二个值 | 同一表达式是覆盖（Map 以表达式为键）；多值用数组 / List 配 `in (?)` |
 
 ### 外部集成模块
 
@@ -753,7 +781,7 @@ return ResponseData.errorCode(CommonResponseCode.ENTITY_UPDATE_ERROR);
 
 | 场景 | 做法 | 详见 |
 |------|------|------|
-| 数据访问 / 分页查询 | DaoManager + AuthQueryParam | 详见「DAO 数据访问规范」 |
+| 数据访问 / 分页查询 | DaoManager + AuthPageQueryParam / QueryParam | 详见「DAO 数据访问规范」「分页与查询参数规范」 |
 | 缓存 | FusionCache（实体）/ GlobalCache（列表） | 详见「缓存使用规范」 |
 | 权限声明 / 响应格式 | @MscPermDeclare + ResponseData\<T\> | 详见「Controller 规范」 |
 | Helper 依赖获取 / 方法风格 | 静态获取 + public static | 详见「Helper 设计规范」 |
@@ -832,6 +860,15 @@ for helper_file in $(find src/main/java -name '*Helper.java' -path '*/service/*'
     fi
 done
 
-# 12. 编译 + 全量测试
+# 12. 分页查询类的泛型误用（应为 0）
+grep -rnE 'extends (Auth)?PageQueryParam<' src/main/java/ --include="*.java" | wc -l
+
+# 13. 手写分页参数的 dao 调用（逐个确认：$rt=0 时不查数据、计数没有写死 true；能用 @QueryMeta 表达的不该出现在这里）
+grep -rnE '(START_INDEX|RESULT_NUM)\(\)' src/main/java/ --include="*.java" | grep 'dao\.'
+
+# 14. 手写按主键取整行的 SQL（存量逐条改成 AuthIdStateQueryParam / IdStateQueryParam，新代码不得新增；只取单列的 queryForValue 不在此列）
+grep -rnE '"select \* from [a-z_0-9]+ where (saas_id=\? and )?id=\?( and state[^"]*)?"' src/main/java/ --include="*.java"
+
+# 15. 编译 + 全量测试
 mvn compile && mvn test -Dspring.profiles.active=debug
 ```

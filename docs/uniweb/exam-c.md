@@ -238,7 +238,7 @@ D. 差量更新仅适用于有 `saas_id` 的 SaaS 实体
 1. **商户订单 Controller** `MerchantOrderController`（MCH 角色 `/mch/order/info`）：
    - `$PackageInfo$` 声明 `/mch/order` 一级菜单
    - `ship(long id)` — 发货：`logRef` → `AuthIdStateQueryParam` 查"已支付"订单 → 改为"已发货" → 链式 Function 版 `onSuccess` 内 `dao.update()`
-   - `list(AuthQueryParam param)` — `param.bindMchId()` 绑定当前商户
+   - `list(AuthPageQueryParam param)` — `param.bindMchId()` 绑定当前商户
 
 2. **退款处理** `RefundHelper.processRefund(long saasId, long orderId, long amountFen)`：
    - `logRef` + `logInfo("订单退款")`

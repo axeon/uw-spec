@@ -197,7 +197,7 @@ public ResponseData<{Entity}Ex> loadEx(@RequestParam long id) {
 ## Controller 模板
 
 > 规范约束见 [dev-standards.md](dev-standards.md)「Controller 规范」。
-> 关键 import：`uw.dao.DaoManager`、`uw.common.app.dto.AuthQueryParam`、`uw.auth.service.annotation.MscPermDeclare.AuthType`、`uw.auth.service.annotation.MscPermDeclare.ActionLog`
+> 关键 import：`uw.dao.DaoManager`、`uw.common.app.dto.AuthQueryParam`、`uw.common.app.dto.AuthPageQueryParam`、`uw.auth.service.annotation.MscPermDeclare.AuthType`、`uw.auth.service.annotation.MscPermDeclare.ActionLog`
 
 ### $PackageInfo$.java 模板
 
@@ -284,7 +284,7 @@ public class {ModuleName}Controller {
 // 简单 CRUD - 直接调 DaoManager
 @GetMapping("/list")
 @MscPermDeclare(name = "列表", auth = AuthType.PERM, log = ActionLog.REQUEST)
-public ResponseData<PageList<Xxx>> list(AuthQueryParam param) {
+public ResponseData<PageList<Xxx>> list(AuthPageQueryParam param) {
     return dao.list(Xxx.class, param);
 }
 
@@ -309,7 +309,7 @@ mv controller/admin/product/ controller/saas/product/
 /**
  * 分页查询{资源}列表
  *
- * <p>设计思路：基于AuthQueryParam分页参数查询当前租户下的{资源}列表，支持关键词模糊搜索</p>
+ * <p>设计思路：基于AuthPageQueryParam分页参数查询当前租户下的{资源}列表，支持关键词模糊搜索</p>
  *
  * <p>实现要求：</p>
  * <ol>
@@ -323,7 +323,7 @@ mv controller/admin/product/ controller/saas/product/
 @Operation(summary = "分页查询{资源}")
 @GetMapping("/list")
 @MscPermDeclare(name = "{资源}列表", auth = AuthType.PERM, log = ActionLog.REQUEST)
-public ResponseData<PageList<{Entity}>> list(AuthQueryParam param) {
+public ResponseData<PageList<{Entity}>> list(AuthPageQueryParam param) {
     return ResponseData.success(null);
 }
 ```
@@ -339,7 +339,7 @@ public ResponseData<PageList<{Entity}>> list(AuthQueryParam param) {
 // 列表查询 — 一行代码
 @GetMapping("/list")
 @MscPermDeclare(name = "列表", auth = AuthType.PERM, log = ActionLog.REQUEST)
-public ResponseData<PageList<Product>> list(AuthQueryParam param) {
+public ResponseData<PageList<Product>> list(AuthPageQueryParam param) {
     return dao.list(Product.class, param);
 }
 
@@ -437,7 +437,7 @@ public ResponseData<Integer> disable(long id) {
 ```java
 @GetMapping("/listEx")
 @MscPermDeclare(name = "列表（含明细）", auth = AuthType.PERM, log = ActionLog.REQUEST)
-public ResponseData<PageList<OrderEx>> listEx(AuthQueryParam param) {
+public ResponseData<PageList<OrderEx>> listEx(AuthPageQueryParam param) {
     return dao.list(OrderEx.class, param).onSuccess(orders -> {
         if (orders.isEmpty()) return;  // 空页必须检查
         long[] ids = orders.stream().mapToLong(OrderEx::getId).toArray();
@@ -638,20 +638,26 @@ public ResponseData<{Entity}> loadLang(@RequestParam long id) {
 @GetMapping("/listLang")
 @MscPermDeclare(name = "{资源}列表（多语言）", auth = AuthType.PERM, log = ActionLog.REQUEST)
 public ResponseData<PageList<{Entity}>> listLang({Entity}QueryParam param) {
-    String lang = LocaleHelper.getResolvedLanguageTag();
-    if (lang.equals(LocaleHelper.getDefaultLanguageTag())) {
-        return list(param);
+    return {Entity}Helper.list{Entity}(param, LocaleHelper.getResolvedLanguageTag());
+}
+
+// Helper：只替换主体 SQL（SELECT_SQL），WHERE / 排序 / 分页 / 计数仍由 QueryParam 生成
+public static ResponseData<PageList<{Entity}Ex>> list{Entity}(PageQueryParam pageQueryParam, String lang) {
+    if (StringUtils.isBlank(lang)) {
+        return dao.list({Entity}Ex.class, pageQueryParam);
     }
-    String sql = "SELECT t.*, "
-        + "COALESCE(l.{field1}, t.{field1}) AS {field1}, "
-        + "COALESCE(l.{field2}, t.{field2}) AS {field2} "
-        + "FROM {main_table} t "
-        + "LEFT JOIN {main_table}_lang l ON l.{entity}_id = t.id AND l.lang = ? AND l.state = 1 "
-        + "WHERE t.saas_id = ? ORDER BY t.create_date DESC LIMIT ?,?";
-    return dao.list({Entity}.class, sql,
-        new Object[]{lang, param.getSaasId(), param.getStartIndex(), param.getResultNum()});
+    // 语言代码经 LocaleHelper.resolve 归一后才能内联；其余值一律走 QueryParam 的 ? 绑定
+    //显式列出要返回的列（不用 r.*：降级后的字段与原列重名）
+    pageQueryParam.SELECT_SQL("SELECT * FROM (SELECT r.id, r.saas_id, /* 其余列按需列出 */"
+        + " COALESCE(l.{field1}, r.{field1}) AS {field1},"
+        + " COALESCE(l.{field2}, r.{field2}) AS {field2}"
+        + " FROM {main_table} r"
+        + " LEFT JOIN {main_table}_lang l ON l.{entity}_id = r.id AND l.lang='" + LocaleHelper.resolve(lang) + "' AND l.state = 1) t");
+    return dao.list({Entity}Ex.class, pageQueryParam);
 }
 ```
+
+多语言列表同样走 `dao.list(Class, pageQueryParam)`：JOIN 与字段降级写在 `SELECT_SQL` 里并包成子查询，外层仍是单表，`@QueryMeta` 的 `saas_id=?` 等条件与 `ALLOWED_SORT_PROPERTY` 的列名照常生效。**不要**自己写 `WHERE ... LIMIT ?,?` 再调 SQL 版 `dao.list`——那样 `$rt` 失效（仅计数的请求也会查数据）、拿不到总数。
 
 **优化逻辑说明**：
 

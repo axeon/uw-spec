@@ -78,7 +78,7 @@ D. `IOException`
 **要求**：
 1. `$PackageInfo$` 类：声明 `/admin/news` 一级菜单权限（2 级路径）
 2. `NewsController`（`@RequestMapping("/admin/news/info")`），实现：
-   - `list(AuthQueryParam param)` — 分页查询当前租户新闻列表
+   - `list(AuthPageQueryParam param)` — 分页查询当前租户新闻列表
    - `load(long id)` — 使用 `AuthIdQueryParam(getSaasId(), id)` 租户隔离加载
    - `publish(long id)` — 发布：先 `logRef`，用 `AuthIdStateQueryParam` 查状态为"草稿"(0) 的新闻，改为"已发布"(1)，链式 Function 版 `onSuccess` 内 update
    - `unpublish(long id)` — 下架：先 `logRef`，用 `AuthIdStateQueryParam` 查状态为"已发布"(1) 的新闻，改为"已下架"(-1)
