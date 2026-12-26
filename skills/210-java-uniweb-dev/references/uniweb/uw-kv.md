@@ -40,7 +40,7 @@ uw:
 | 延迟任务/定时触发 | `GlobalSortedSet` | 按score范围查询和删除 |
 | 单机限流（如网关ACL） | `uw.common.util.FixedWindowRateLimiter`（uw-common） | 双维度（permits/weight）+两阶段回填；放行返回 null |
 | 跨实例精确限流 | `uw.kv.GlobalFixedWindowRateLimiter` | 放行数==配额零偏差；单维度（INCREX）/双维度（Lua 双 key）；`tryAcquire(name, limitPermits, windowMillis, permits)` 返回 0=通过/>0=等待毫秒 |
-| Leader 选举（全局唯一执行） | `uw.kv.GlobalLeaderElector` | `config(name, instanceId)` 注册 + 周期 `checkLeader(name)`；稳定实例标识跨重启续回任期 |
+| Leader 选举（全局唯一执行） | `uw.kv.GlobalLeaderElector` | `config(name, instanceId)` 注册 + 周期 `checkLeader(name)`；稳定实例标识跨重启续回任期；`isLeader` 看已确认租约（检查失败不改租约并记 ERROR，到期即停），正常下线调 `release(name)` |
 | 全局发号 | `uw.kv.GlobalSequence` | 号段模式（步长默认 10000，`config(name, step)` 覆盖；步长 1 走 INCR 快捷路径）；`nextId(name)` |
 | 缓存失效（单key） | `FusionCache.invalidate(Class, key)` | 默认通知集群；传 `key=null` 可全量清空 |
 | 缓存失效（GlobalCache） | `GlobalCache.invalidate(cacheName, key)` | 方法名是 invalidate 不是 delete |

@@ -81,7 +81,7 @@ uw:
 | 常量 | 值 | 说明 |
 |------|-----|------|
 | RUN_TYPE_ANYWAY | 0 | 到处运行（所有匹配主机都执行） |
-| RUN_TYPE_SINGLETON | 1 | 全局单例执行（仅 Leader 主机执行） |
+| RUN_TYPE_SINGLETON | 1 | 全局单例执行（仅 Leader 主机执行；私有 `TaskLeaderElector`，任期 90 秒、检查 60 秒，看已确认租约，Redis 不可达时租约到期即停并记 ERROR，停机释放） |
 
 **TaskCronerConfig.logLevel 常量（TASK_LOG_TYPE）**：
 
