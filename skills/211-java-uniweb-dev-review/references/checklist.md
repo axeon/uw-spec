@@ -67,7 +67,7 @@
 |--------|------|------|
 | Helper 三条件 | 仅当满足至少一项才创建：逻辑复杂/功能性/多处调用 | Step 4 |
 | **方法体完整实现** | Helper 方法体直接包含完整业务逻辑，无 TODO，无 `return null` 骨架。发现 `return null` 视为 Critical | Step 4 |
-| 类级 Javadoc | 包含设计思路、创建理由、依赖关系 | Step 4 |
+| 类级 Javadoc | 说明这个类现在做什么、依赖谁；不写创建理由与改动过程 | dev-standards.md |
 | **方法级 Javadoc** | 每个方法有 `<ol>` 编号步骤 + `[类别]` 标注 + `@param`/`@return` | Step 4 |
 | **外部集成步骤具体性** | 外部调用步骤包含具体 SDK 类和方法签名。抽象描述视为 Critical | Step 4 |
 | **FusionCache 初始化** | 使用 FusionCache 的 Helper 有 `static {}` 初始化块 | Step 4 |
@@ -106,7 +106,7 @@
 | 检查项 | 要求 | 依据 |
 |--------|------|------|
 | 分层清晰 | Controller → Helper → DaoManager，无跨层调用 | Step 4 |
-| 复杂度 | 圈复杂度≤10，方法行数≤50 | Step 4 |
+| 可读性硬规则 | 按 dev-standards.md「代码可读性硬规则」十三条逐条过：平铺直叙、无转发层、无单调用点方法、无用分支与字段、能写一行不折行、注释只写现行状态、公共功能正交调用、接口不为共享代码、数值用基本类型 | dev-standards.md |
 | i18n 资源文件 | 每个业务 ResponseCode 枚举配套 12 种语种 i18n 资源文件 | dev-standards.md |
 
 ### §11. 安全性（5分）

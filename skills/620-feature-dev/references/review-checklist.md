@@ -30,7 +30,7 @@
 | TDD实践 | 覆盖率行≥80%/分支≥70%，无fail()残留，BaseIntegrationTest+@SpringBootTest |
 | UniWeb规范 | DaoManager/ResponseData/AuthQueryParam/FusionCache使用正确，禁用Lombok |
 | API陷阱 | 16条已验证的API陷阱全部检查（详见210 dev-standards.md） |
-| 代码质量 | 单一职责、分层清晰、命名规范、圈复杂度≤10 |
+| 代码质量 | 分层清晰、命名规范；按 dev-standards.md「代码可读性硬规则」逐条过（平铺直叙、无转发层、无单调用点方法、数值用基本类型） |
 | 安全性 | @Valid校验、SQL参数化、@MscPermDeclare、SaaS租户隔离（saas_id）、modifyDate必设 |
 | 影响范围 | 未修改无关模块，变更范围可控 |
 
