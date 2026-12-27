@@ -529,6 +529,24 @@ log.info("login failed, token={}", MaskUtils.maskSecret(token));
 user.setMobile(MaskUtils.maskCnMobile(user.getMobile()));
 ```
 
+### `@MaskData`：序列化出口自动掩码
+
+> **包路径**：`uw.common.annotation.MaskData` / `MaskType`，模块类 `uw.common.jackson.MaskJacksonModule`
+
+标在字符串字段上，经 `JsonUtils` 或 Spring 容器的 JsonMapper（接口响应）序列化时自动输出掩码；库里仍存明文，程序内部读到的是真值。
+
+```java
+@MaskData                                  // 口令：固定输出十个星号，空串或空白输出 null
+@MaskData(MaskType.CN_MOBILE)              // 其它类型按 MaskType 输出
+@MaskData(value = MaskType.CUSTOM_FIXED, keepPrefix = 2, keepSuffix = 3)
+@MaskData(enabled = false)                 // 字段名像口令但不是，登记了按名规则时用它豁免
+```
+
+- **只管出口**：反序列化原样接收。修改接口要自己识别前端回传的掩码，写法固定为“非空且不是掩码才覆盖”：`if (StringUtils.isNotBlank(pass) && !MaskUtils.isMask(MaskType.PASSWORD, pass)) { db.setAuthPass(pass); }`。
+- **uw-dao 的兜底只在 `update`**：带 `@MaskData`（或命中按名规则）的列，值是掩码时 `update` 不写这一列；口令列的值是空白时同样不写；要清空口令置 null。`save`（insert）不检测。
+- **不能往返**：带注解的对象经 JSON 序列化再解析回来，口令是掩码串。要把真值转成 JSON 再读回的地方用 `JsonUtils.getRawJsonMapper()`。
+- **按名规则默认没有**：`MaskJacksonModule.registerNameRules(Map<词干, MaskType>)` 登记，须在该类型的序列化器第一次使用之前（放启动类静态块）。
+
 ## JsonUtils
 
 > **包路径**：`uw.common.util.JsonUtils`
@@ -544,7 +562,8 @@ user.setMobile(MaskUtils.maskCnMobile(user.getMobile()));
 | `toBytes(Object)` | 对象 → JSON 字节数组 | 网络传输/落库字节场景 |
 | `write(Object, OutputStream)` | 流式写出 | 大对象免中间字符串 |
 | `constructParametricType(Class, Class...)` | 构造泛型 TypeReference | 嵌套泛型动态构造（静态字面量写不了的场景） |
-| `getJsonMapper()` | 取底层 JsonMapper | 高级定制最后手段（日常序列化勿直用） |
+| `getJsonMapper()` | 取底层 JsonMapper（挂了掩码模块） | 高级定制最后手段（日常序列化勿直用） |
+| `getRawJsonMapper()` | 取没挂掩码模块的 JsonMapper | 把真值转成 JSON 存下来或转发出去再读回的场景（任务参数、缓存值）；对外响应不要用它 |
 
 > ⚠️ **parse/convert 失败会抛 `RuntimeException`，且 message 拼接了原始数据**
 >

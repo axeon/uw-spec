@@ -361,6 +361,8 @@ taskFactory.sendToQueue(TaskData.<String, String>builder(MyRunner.class, param).
 
 多实例唯一性由服务端按三元组（taskClass + 区分维度 + runTarget）保证。无法精确匹配时框架宽松匹配最合适的配置。
 
+**Leader**：`RUN_TYPE_SINGLETON` 的定时任务与延时搬运 mover 只在 Leader 实例执行。选举名就是 `task-project`，没配它的主机不参加选举（不注册、不检查，SINGLETON 任务与延时搬运都不执行）。租约 90 秒、检查 60 秒，Redis 连不上时已确认的租约到期即停并记 ERROR，应用正常停机时释放。
+
 ## TaskContact
 
 > **包路径**：`uw.task.TaskContact`
