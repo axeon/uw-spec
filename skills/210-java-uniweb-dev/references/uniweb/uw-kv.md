@@ -60,7 +60,7 @@ uw:
 
 > **包路径**：`uw.kv.FusionCache`
 
-二级复合缓存：本地 Caffeine 兜性能，Redis 兜全局一致性，通过 Redis Pub/Sub（通道 `UW_CACHE_NOTIFY_CHANNEL`）做多实例失效同步。
+二级复合缓存：本地 Caffeine 兜性能，Redis 兜全局一致性，通过 Redis Pub/Sub（通道 `UW_CACHE_NOTIFY_CHANNEL`）同步各实例的缓存作废与更新：作废通知让其他实例删 Redis 并清本地；更新通知（全局缓存 `put`、`refresh` 之后自动发出）让其他实例只清本地副本，下次读取从 Redis 取新值，不回源。
 
 **初始化**：必须在 Helper 的 `static {}` 块中完成 `FusionCache.config()`。**重复 config 会覆盖旧实例并丢弃旧本地缓存**（仅打 warn 日志）。
 
@@ -73,12 +73,13 @@ uw:
 | `putAll(Class, Map)` | 批量存入 |
 | `get(Class, key)` | 获取（带自动加载，过期自动重试重载） |
 | `getValueWrapper(Class, key)` | 获取包装对象（含过期时间） |
-| `containsKey(Class, key)` | 是否存在且未过期 |
+| `containsKey(Class, key)` | 本地是否有副本且未过期（不读 Redis、不触发加载） |
 | `invalidate(Class, key)` | 按 key 失效（默认通知集群） |
-| `invalidate(Class, key, notify)` | `notify=false` 仅本地失效不发广播 |
+| `invalidate(cacheName, key, notify)` | `notify=false` 仅本地失效不发广播 |
+| `invalidate(cacheName, key, onlyLocal, notify)` | `onlyLocal=true` 只清本地副本，不动 Redis、不通知 |
 | `invalidate(Class, null)` | 传 null key 表示**全量清空本地缓存** |
-| `refresh(Class, key)` | 刷新（删除后立即重新加载） |
-| `notifyInvalidate(Class, key)` / `notifyRefresh(Class, key)` | 仅发布集群通知 |
+| `refresh(Class, key)` | 刷新：删 Redis 里的值，本实例回源重载并写回 Redis，再通知其他实例清除本地副本 |
+| `notifyInvalidate(Class, key)` / `notifyUpdate(String cacheName, key)` | 仅发布集群通知（作废 / 更新） |
 | `localCacheSize(Class)` | 本地缓存条目数（注意是 `localCacheSize` 不是 `size`） |
 | `localStats(Class)` | Caffeine 命中统计 |
 | `keys(Class, keyPrefix)` | 列出 key（全局模式走 Redis SCAN） |
@@ -97,7 +98,7 @@ uw:
 | failProtectMillis | long | 60000 | 失败保护，loader 抛异常时短时缓存空值 |
 | reloadIntervalMillis | long | 100 | 重载间隔（不建议 <50ms） |
 | reloadMaxTimes | int | 10 | 重载最大次数 |
-| autoNotifyInvalidate | boolean | false | 加载成功后是否自动通知集群失效 |
+| autoNotifyInvalidate | boolean | false | 加载成功后是否自动通知集群其他实例（全局缓存发更新通知，其他实例只清本地副本） |
 
 > **cacheExpireMillis 取值**：代码默认 -1（视为永久）。>0 时会同时作为本地 wrapper 的过期时间与 Redis TTL。由于本地设过期会拖累 Caffeine 性能，**高频缓存建议保持 -1，仅靠 Redis TTL 兜底**。
 
